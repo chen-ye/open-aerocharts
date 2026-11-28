@@ -5,6 +5,7 @@ Extracts airports, navaids, airways, procedures, runways, and localizers using t
 Enriches airport data with metadata from NASR (fuel, tower, FAR 139 status).
 """
 
+import json
 import os
 import sys
 from collections import defaultdict
@@ -14,6 +15,7 @@ from cifparse import CIFP
 
 from src.common.utils import haversine, parse_altitude, save_fgb, unwrap_coordinates
 from src.nasr import fetch as nasr
+from src.nasr.enrichment import merge_chart_strings
 from src.runways.geometry import (
     calculate_destination,
     create_runway_poly,
@@ -31,6 +33,89 @@ def load_nasr_facilities():
 
 def load_nasr_vfr_fixes():
     return nasr.load_nasr_vfr_fixes()
+
+
+def load_nasr_navaids():
+    return nasr.load_nasr_navaids()
+
+
+def load_nasr_fix_charts():
+    return nasr.load_nasr_fix_charts()
+
+
+def load_nasr_airway_mcas():
+    return nasr.load_nasr_airway_mcas()
+
+
+COMPATIBLE_NASR_NAV_TYPES: dict[str, frozenset[str]] = {
+    "ndb": frozenset({"NDB", "NDB/DME", "MARINE NDB"}),
+    "vor": frozenset({"VOR", "VOR/DME", "VORTAC"}),
+    "vordme": frozenset({"VOR/DME", "VORTAC", "VOR", "DME"}),
+    "vortac": frozenset({"VORTAC", "VOR/DME", "TACAN", "VOR"}),
+    "tacan": frozenset({"TACAN", "VORTAC"}),
+    "dme": frozenset({"DME", "VOR/DME", "VORTAC", "TACAN"}),
+    "vhf": frozenset({"VOR", "VOR/DME", "VORTAC", "TACAN", "DME"}),
+}
+
+
+def _match_nasr_navaid(
+    ident: str,
+    cifp_nav_type: str,
+    lat: float,
+    lon: float,
+    nasr_navaids_by_id: dict[str, list[dict]],
+) -> dict | None:
+    if not ident:
+        return None
+    candidates = nasr_navaids_by_id.get(ident)
+    if not candidates:
+        return None
+
+    allowed_types = COMPATIBLE_NASR_NAV_TYPES.get(cifp_nav_type, frozenset())
+    best_match: dict | None = None
+    best_dist = float("inf")
+    for cand in candidates:
+        cand_type = (cand.get("nav_type") or "").strip().upper()
+        if cand_type not in allowed_types:
+            continue
+        clat = cand.get("lat")
+        clon = cand.get("lon")
+        if clat is None or clon is None:
+            continue
+        clat_f = float(clat)
+        clon_f = float(clon)
+        if abs(clat_f - lat) > 0.15 or abs(clon_f - lon) > 0.15:
+            continue
+        dist = haversine(lon, lat, clon_f, clat_f)
+        if dist < best_dist:
+            best_dist = dist
+            best_match = cand
+    return best_match
+
+
+def _format_mca_info(mca_entry: dict) -> str:
+    mca = int(mca_entry.get("mca") or 0)
+    mca_dir = (mca_entry.get("mca_dir") or "").strip()
+    mca_point = (mca_entry.get("mca_point") or "").strip()
+    mca_opp = int(mca_entry.get("mca_opposite") or 0)
+    mca_opp_dir = (mca_entry.get("mca_opposite_dir") or "").strip()
+
+    parts: list[str] = []
+    if mca > 0:
+        primary = f"{mca} ft"
+        if mca_dir:
+            primary += f" {mca_dir}"
+        if mca_point:
+            primary += f" @ {mca_point}"
+        parts.append(primary)
+    if mca_opp > 0:
+        opp = f"opp {mca_opp} ft" if mca > 0 else f"{mca_opp} ft"
+        if mca_opp_dir:
+            opp += f" {mca_opp_dir}"
+        if mca == 0 and mca_point:
+            opp += f" @ {mca_point}"
+        parts.append(opp)
+    return "; ".join(parts)
 
 
 def parse_mora_coord(start_lat: str, start_lon: str) -> tuple[int, int]:
@@ -249,6 +334,7 @@ def build_airport_features(
         has_fuel: bool,
         has_tower: bool,
         far_139: str,
+        frequencies: list[dict] | None = None,
     ) -> None:
         rank = compute_airport_rank(
             ident=ident,
@@ -272,6 +358,8 @@ def build_airport_features(
             "has_fuel": has_fuel,
             "rank": rank,
         }
+        if frequencies:
+            properties["frequencies"] = json.dumps(frequencies, separators=(",", ":"))
         feat = geojson.Feature(
             geometry=geojson.Point((lon, lat, elev)),
             properties=properties,
@@ -292,6 +380,12 @@ def build_airport_features(
                 seen_nasr_ids.add(alias)
         elev = float(fac.get("elevation") or 0.0)
         is_ifr = bool((cifp_airport_records.get(ident) or {}).get("is_ifr") or (cifp_heliport_records.get(ident) or {}).get("is_ifr"))
+        fac_meta = (
+            airport_metadata.get(ident)
+            or airport_metadata.get((fac.get("arpt_id") or "").strip())
+            or airport_metadata.get((fac.get("icao_id") or "").strip())
+            or {}
+        )
         _add_feature(
             ident=ident,
             name=fac.get("name"),
@@ -307,6 +401,7 @@ def build_airport_features(
             has_fuel=bool(fac.get("has_fuel")),
             has_tower=bool(fac.get("has_tower")),
             far_139=str(fac.get("far_139") or ""),
+            frequencies=fac.get("frequencies") or fac_meta.get("frequencies"),
         )
 
     for ident, rec in cifp_airport_records.items():
@@ -343,6 +438,7 @@ def build_airport_features(
             has_fuel=bool(meta.get("has_fuel", False)),
             has_tower=bool(meta.get("has_tower", False)),
             far_139=str(meta.get("far_139", "")),
+            frequencies=meta.get("frequencies"),
         )
 
     for ident, rec in cifp_heliport_records.items():
@@ -369,6 +465,7 @@ def build_airport_features(
             has_fuel=bool(meta.get("has_fuel", False)),
             has_tower=bool(meta.get("has_tower", False)),
             far_139=str(meta.get("far_139", "")),
+            frequencies=meta.get("frequencies"),
         )
 
     return airport_features_dict, fixes
@@ -387,6 +484,19 @@ def build_pmtiles_fgb(cifp_path):
         item_id = (item.get("id") or "").strip()
         if item_id and item_id not in nasr_vfr_by_id:
             nasr_vfr_by_id[item_id] = item
+
+    nasr_navaids = load_nasr_navaids() or []
+    nasr_navaids_by_id: dict[str, list[dict]] = defaultdict(list)
+    for item in nasr_navaids:
+        item_id = (item.get("id") or "").strip()
+        if item_id:
+            nasr_navaids_by_id[item_id].append(item)
+
+    nasr_fix_charts = load_nasr_fix_charts() or {}
+    fix_charts_by_key: dict[str, str] = nasr_fix_charts.get("by_key") or {}
+    fix_charts_by_id: dict[str, str] = nasr_fix_charts.get("by_id") or {}
+
+    nasr_airway_mcas = load_nasr_airway_mcas() or {}
 
     print("Loading CIFP...", flush=True)
     c = CIFP(cifp_path)
@@ -455,6 +565,20 @@ def build_pmtiles_fgb(cifp_path):
                 nav_type = "dme"
             # (Note: ILS/Localizers are handled separately)
 
+            matched_nasr = _match_nasr_navaid(
+                ident=ident,
+                cifp_nav_type=nav_type,
+                lat=float(lat),
+                lon=float(lon),
+                nasr_navaids_by_id=nasr_navaids_by_id,
+            )
+            remarks_json = (
+                json.dumps(matched_nasr["remarks"], separators=(",", ":")) if matched_nasr and matched_nasr.get("remarks") else ""
+            )
+            checkpoints_json = (
+                json.dumps(matched_nasr["checkpoints"], separators=(",", ":")) if matched_nasr and matched_nasr.get("checkpoints") else ""
+            )
+
             navaid_features.append(
                 geojson.Feature(
                     geometry=geojson.Point((lon, lat, elev)),
@@ -464,6 +588,8 @@ def build_pmtiles_fgb(cifp_path):
                         "frequency": p.get("frequency"),
                         "type": nav_type,
                         "rank": rank,
+                        "remarks": remarks_json,
+                        "checkpoints": checkpoints_json,
                     },
                 )
             )
@@ -478,6 +604,19 @@ def build_pmtiles_fgb(cifp_path):
         if lat is not None and lon is not None:
             elev = float(p.get("elevation") or 0.0)
             ident = (p.get("ndb_id") or "").strip()
+            matched_nasr = _match_nasr_navaid(
+                ident=ident,
+                cifp_nav_type="ndb",
+                lat=float(lat),
+                lon=float(lon),
+                nasr_navaids_by_id=nasr_navaids_by_id,
+            )
+            remarks_json = (
+                json.dumps(matched_nasr["remarks"], separators=(",", ":")) if matched_nasr and matched_nasr.get("remarks") else ""
+            )
+            checkpoints_json = (
+                json.dumps(matched_nasr["checkpoints"], separators=(",", ":")) if matched_nasr and matched_nasr.get("checkpoints") else ""
+            )
             navaid_features.append(
                 geojson.Feature(
                     geometry=geojson.Point((lon, lat, elev)),
@@ -487,6 +626,8 @@ def build_pmtiles_fgb(cifp_path):
                         "frequency": p.get("frequency"),
                         "type": "ndb",
                         "rank": 5,
+                        "remarks": remarks_json,
+                        "checkpoints": checkpoints_json,
                     },
                 )
             )
@@ -505,6 +646,8 @@ def build_pmtiles_fgb(cifp_path):
         if p.get("lat") is not None and p.get("lon") is not None:
             ident = (p.get("waypoint_id") or "").strip()
             fixes[ident] = (p.get("lon"), p.get("lat"), 0.0)
+            region = (p.get("waypoint_region") or "").strip().upper()
+            fix_chart_types = (fix_charts_by_key.get(f"{ident}|{region}") if region else None) or fix_charts_by_id.get(ident) or ""
 
             raw_type_field = p.get("type") or "   "
             if len(raw_type_field) > 0 and raw_type_field[0] == "V":
@@ -513,6 +656,7 @@ def build_pmtiles_fgb(cifp_path):
                     seen_vfr_keys.add(key)
                     nasr_info = nasr_vfr_by_id.get(ident) or {}
                     vfr_name = (nasr_info.get("name") or p.get("name_description") or "").strip()
+                    vfr_charts = merge_chart_strings((nasr_info.get("charts") or "").strip(), fix_chart_types)
                     vfr_waypoint_features.append(
                         geojson.Feature(
                             geometry=geojson.Point((p.get("lon"), p.get("lat"), 0.0)),
@@ -520,7 +664,7 @@ def build_pmtiles_fgb(cifp_path):
                                 "id": ident,
                                 "type": "vfr",
                                 "name": vfr_name,
-                                "charts": (nasr_info.get("charts") or "").strip(),
+                                "charts": vfr_charts,
                                 "state": (nasr_info.get("state") or "").strip(),
                                 "compulsory": bool(nasr_info.get("compulsory", False)),
                                 "rank": 3,
@@ -566,6 +710,7 @@ def build_pmtiles_fgb(cifp_path):
                         "type": wpt_type,
                         "usage": usage,
                         "name": (p.get("name_description") or "").strip(),
+                        "charts": fix_chart_types,
                         "rank": rank,
                     },
                 )
@@ -580,6 +725,8 @@ def build_pmtiles_fgb(cifp_path):
         if key in seen_vfr_keys:
             continue
         seen_vfr_keys.add(key)
+        item_region = (item.get("region") or "").strip().upper()
+        extra_charts = (fix_charts_by_key.get(f"{item_id}|{item_region}") if item_region else None) or fix_charts_by_id.get(item_id) or ""
         vfr_waypoint_features.append(
             geojson.Feature(
                 geometry=geojson.Point((float(lon), float(lat), 0.0)),
@@ -587,7 +734,7 @@ def build_pmtiles_fgb(cifp_path):
                     "id": item_id,
                     "type": "vfr",
                     "name": (item.get("name") or "").strip(),
-                    "charts": (item.get("charts") or "").strip(),
+                    "charts": merge_chart_strings((item.get("charts") or "").strip(), extra_charts),
                     "state": (item.get("state") or "").strip(),
                     "compulsory": bool(item.get("compulsory", False)),
                     "rank": 3,
@@ -604,6 +751,8 @@ def build_pmtiles_fgb(cifp_path):
         if key in seen_vfr_keys:
             continue
         seen_vfr_keys.add(key)
+        item_region = (item.get("region") or "").strip().upper()
+        extra_charts = (fix_charts_by_key.get(f"{item_id}|{item_region}") if item_region else None) or fix_charts_by_id.get(item_id) or ""
         vfr_waypoint_features.append(
             geojson.Feature(
                 geometry=geojson.Point((float(lon), float(lat), 0.0)),
@@ -611,7 +760,7 @@ def build_pmtiles_fgb(cifp_path):
                     "id": item_id,
                     "type": "sectional_fix",
                     "name": (item.get("name") or "").strip(),
-                    "charts": (item.get("charts") or "").strip(),
+                    "charts": merge_chart_strings((item.get("charts") or "").strip(), extra_charts),
                     "state": (item.get("state") or "").strip(),
                     "compulsory": bool(item.get("compulsory", False)) or (item_id in cifp_compulsory_ids),
                     "rank": 4,
@@ -724,12 +873,20 @@ def build_pmtiles_fgb(cifp_path):
 
                 structure = "High" if key.startswith("J") or key.startswith("Q") else "Low"
 
+                p1_id = (p1.get("point_id") or "").strip()
+                p2_id = (p2.get("point_id") or "").strip()
+                mca_entry = nasr_airway_mcas.get(f"{key}|{p1_id}|{p2_id}") or nasr_airway_mcas.get(f"{key}|{p2_id}|{p1_id}")
+                mca_val = max(int(mca_entry.get("mca") or 0), int(mca_entry.get("mca_opposite") or 0)) if mca_entry else 0
+                mca_info = _format_mca_info(mca_entry) if mca_entry else ""
+
                 airway_features.append(
                     geojson.Feature(
                         geometry=geojson.LineString(coords),
                         properties={
                             "airway": key,
                             "mea": mea_val,
+                            "mca": mca_val,
+                            "mca_info": mca_info,
                             "distance": dist_nm,
                             "route_type": route_type,
                             "structure": structure,

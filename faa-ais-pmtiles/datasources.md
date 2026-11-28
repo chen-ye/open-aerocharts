@@ -26,12 +26,16 @@ CIFP download: https://aeronav.faa.gov/Upload_313-d/cifp/
 
 ### From NASR 28-Day Subscription (CSV)
 
-| Layer                               | Source Files                | Status         | Output                                                       |
-| ----------------------------------- | --------------------------- | -------------- | ------------------------------------------------------------ |
-| **Airport & Heliport Facilities**   | `APT_BASE.csv`, `APT_RWY.csv` | ✅ Implemented | `data/nasr_facilities.json`, `data/nasr_metadata.json`       |
-| **Parachute Jump Areas (PJA)**      | `PJA_BASE.csv`              | ✅ Implemented | `data/pja_raw.geojson` → `data/parachute_areas.fgb`          |
-| **VFR Waypoints & Sectional Fixes** | `FIX_BASE.csv` (`VP*` & sectional fixes) | ✅ Implemented | `data/vfr_waypoints.fgb` (`→ vfr.pmtiles`)      |
-| **Military Training Routes (MTR)**  | `MTR_BASE.csv`, `MTR_PT.csv` | ✅ Implemented | Backfills `data/mtrs.fgb` (`→ vfr.pmtiles`)                 |
+| Layer                               | Source Files                             | Status         | Output                                                       |
+| ----------------------------------- | ---------------------------------------- | -------------- | ------------------------------------------------------------ |
+| **Airport & Heliport Facilities**   | `APT_BASE.csv`, `APT_RWY.csv`            | ✅ Implemented | `data/nasr_facilities.json`, `data/nasr_metadata.json`       |
+| **Airport Communication Frequencies** | `FRQ.csv`                              | ✅ Implemented | Enriches `data/airports.geojson` (`frequencies` JSON array)  |
+| **Navaid Remarks & VOR Checkpoints** | `NAV_BASE.csv`, `NAV_RMK.csv`, `NAV_CKPT.csv` | ✅ Implemented | Enriches `data/navaids.fgb` (`remarks`, `checkpoints`)       |
+| **Airway Segment Altitudes (MCA)**  | `AWY_SEG_ALT.csv`                        | ✅ Implemented | Enriches `data/airways.fgb` (`mca`, `mca_info`)              |
+| **Parachute Jump Areas (PJA)**      | `PJA_BASE.csv`                           | ✅ Implemented | `data/pja_raw.geojson` → `data/parachute_areas.fgb`          |
+| **VFR Waypoints & Charted Fixes**   | `FIX_BASE.csv`, `FIX_CHRT.csv`           | ✅ Implemented | `data/vfr_waypoints.fgb` (`→ vfr.pmtiles`), `data/waypoints.fgb` |
+| **Military Training Routes (MTR)**  | `MTR_BASE.csv`, `MTR_PT.csv`             | ✅ Implemented | Backfills `data/mtrs.fgb` (`→ vfr.pmtiles`)                 |
+| **Client Search Index**             | `APT_BASE.csv`, `FIX_BASE.csv` + CIFP    | ✅ Implemented | `../client/public/search_index.json.gz` (gzipped compact JSON) |
 
 Download:
 `https://nfdc.faa.gov/webContent/28DaySub/{cycle-date}/28DaySubscription_CSV.zip` (fallback `extra/{dd_Mon_YYYY}_CSV.zip`)

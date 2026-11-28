@@ -77,12 +77,26 @@ function App() {
 		if (indexLoadedRef.current || indexPromiseRef.current) return;
 
 		setIndexLoading(true);
-		const promise = fetch("search_index.json")
-			.then((res) => {
+		const promise = fetch("search_index.json.gz")
+			.then(async (res) => {
 				if (!res.ok) {
 					throw new Error(`Failed to load search index: ${res.status}`);
 				}
-				return res.json();
+				const buffer = await res.arrayBuffer();
+				const bytes = new Uint8Array(buffer);
+				const isGzip =
+					bytes.length >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b;
+				if (!isGzip) {
+					return JSON.parse(new TextDecoder().decode(bytes)) as SearchIndex;
+				}
+				const body = new Response(buffer).body;
+				if (!body) {
+					throw new Error("Search index response body is empty");
+				}
+				const decompressedStream = body.pipeThrough(
+					new DecompressionStream("gzip"),
+				);
+				return (await new Response(decompressedStream).json()) as SearchIndex;
 			})
 			.then((data: SearchIndex) => {
 				indexLoadedRef.current = true;

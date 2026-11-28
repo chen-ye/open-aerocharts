@@ -25,6 +25,7 @@ const REQUIRED_PMTILES = [
 	"waypoints_obstacles.pmtiles",
 	"airport_diagrams.pmtiles",
 	"vfr.pmtiles",
+	"search_index.json.gz",
 ];
 
 const OFFLINE_STYLE = JSON.stringify({
@@ -168,7 +169,7 @@ async function main() {
 			if (msg.type() === "error") consoleErrors.push(msg.text());
 		});
 		page.on("request", (req) => {
-			if (new URL(req.url()).pathname.endsWith("/search_index.json")) {
+			if (new URL(req.url()).pathname.endsWith("/search_index.json.gz")) {
 				searchIndexRequests.push(req.url());
 			}
 		});
@@ -209,6 +210,18 @@ async function main() {
 					return;
 				}
 				await route.abort();
+				return;
+			}
+
+			if (url.pathname.endsWith("/search_index.json.gz")) {
+				const rawGz = await fs.readFile(
+					path.join(distDir, "search_index.json.gz"),
+				);
+				await route.fulfill({
+					status: 200,
+					contentType: "application/gzip",
+					body: rawGz,
+				});
 				return;
 			}
 
@@ -363,7 +376,7 @@ async function main() {
 		// Open Flight Plan panel, wait for lazy search index load, and plot a route
 		if (searchIndexRequests.length !== 0) {
 			throw new Error(
-				`Expected search_index.json to stay deferred until Flight Plan opens, saw ${searchIndexRequests.length} request(s)`,
+				`Expected search_index.json.gz to stay deferred until Flight Plan opens, saw ${searchIndexRequests.length} request(s)`,
 			);
 		}
 		await page.getByRole("button", { name: "Flight Plan" }).click();
@@ -372,7 +385,7 @@ async function main() {
 		});
 		if (searchIndexRequests.length < 1) {
 			throw new Error(
-				"Expected opening Flight Plan to fetch search_index.json",
+				"Expected opening Flight Plan to fetch search_index.json.gz",
 			);
 		}
 		await page

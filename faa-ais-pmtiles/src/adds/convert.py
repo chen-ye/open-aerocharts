@@ -160,6 +160,14 @@ def convert_sua(sua_path: str = "data/sua_raw.geojson") -> list[geojson.Feature]
                     "upper_is_agl": upper_code in ("SFC", "HEI"),
                     "lower_is_agl": lower_code in ("SFC", "HEI"),
                     "local_type": type_code,
+                    "times_of_use": "" if raw_props.get("TIMESOFUSE") is None else str(raw_props.get("TIMESOFUSE")).strip(),
+                    "gmt_offset": "" if raw_props.get("GMTOFFSET") is None else str(raw_props.get("GMTOFFSET")).strip(),
+                    "dst_code": "" if raw_props.get("DST_CODE") is None else str(raw_props.get("DST_CODE")).strip(),
+                    "controlling_agency": "" if raw_props.get("CONT_AGENT") is None else str(raw_props.get("CONT_AGENT")).strip(),
+                    "comm_name": "" if raw_props.get("COMM_NAME") is None else str(raw_props.get("COMM_NAME")).strip(),
+                    "sector": "" if raw_props.get("SECTOR") is None else str(raw_props.get("SECTOR")).strip(),
+                    "exclusion": "" if raw_props.get("EXCLUSION") is None else str(raw_props.get("EXCLUSION")).strip(),
+                    "remarks": "" if raw_props.get("REMARKS") is None else str(raw_props.get("REMARKS")).strip(),
                 },
             )
         )
@@ -276,7 +284,18 @@ def convert_airspaces(
         "lower_m",
         "upper_is_agl",
         "lower_is_agl",
+        "times_of_use",
+        "gmt_offset",
+        "dst_code",
+        "controlling_agency",
+        "comm_name",
+        "sector",
+        "exclusion",
+        "remarks",
     ]
+    for col in dissolution_cols:
+        if col not in gdf.columns:
+            gdf[col] = ""
     gdf[dissolution_cols] = gdf[dissolution_cols].fillna("")
 
     # Split: Class E goes to enroute, everything else (B, C, D, SUA) is critical
@@ -402,6 +421,8 @@ def convert_boundary_airspace(
     os.makedirs(os.path.dirname(output) or ".", exist_ok=True)
     gdf = gpd.GeoDataFrame.from_features(features, crs="EPSG:4326")
     gdf.geometry = gdf.geometry.force_2d()
+    gdf.geometry = gdf.geometry.buffer(0)
+    gdf = gdf[~gdf.geometry.is_empty].copy()
     gdf.sort_values(by="rank", ascending=True, inplace=True) if "rank" in gdf.columns else None
     gdf.to_file(
         output,
@@ -410,7 +431,7 @@ def convert_boundary_airspace(
         layer_options={"SPATIAL_INDEX": "NO"},
     )
 
-    print(f"  Wrote {len(features)} boundary airspace features to {output}")
+    print(f"  Wrote {len(gdf)} boundary airspace features to {output}")
 
 
 # ---------------------------------------------------------------------------

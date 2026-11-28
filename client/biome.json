@@ -5,7 +5,7 @@
 			"**",
 			"!**/dist",
 			"!**/public/metadata.json",
-			"!**/public/search_index.json"
+			"!**/public/search_index.json.gz"
 		]
 	},
 	"linter": {

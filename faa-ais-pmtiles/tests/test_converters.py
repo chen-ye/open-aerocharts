@@ -482,6 +482,9 @@ class TestNasrFetch(unittest.TestCase):
                     self.assertTrue(os.path.exists("data/nasr_facilities.json"))
                     self.assertTrue(os.path.exists("data/nasr_vfr_fixes.json"))
                     self.assertTrue(os.path.exists("data/nasr_mtr_raw.json"))
+                    self.assertTrue(os.path.exists("data/nasr_navaids.json"))
+                    self.assertTrue(os.path.exists("data/nasr_fix_charts.json"))
+                    self.assertTrue(os.path.exists("data/nasr_airway_mcas.json"))
 
                     with open("data/nasr_vfr_fixes.json") as f:
                         self.assertEqual(json.load(f), {"vfr_waypoints": [], "sectional_fixes": []})
@@ -493,7 +496,7 @@ class TestNasrFetch(unittest.TestCase):
                     self.assertEqual(len(pja_fc["features"]), 1)
                     self.assertEqual(pja_fc["features"][0]["properties"]["ident"], "PJA1")
 
-                    # Cache hit when all 6 files exist
+                    # Cache hit when all 9 files exist
                     nasr_fetch.get_airport_metadata()
                     self.assertEqual(mock_get.call_count, 1)
 

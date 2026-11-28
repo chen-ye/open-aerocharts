@@ -1,5 +1,5 @@
 dist/**
 dist/
 **/dist/**
-public/search_index.json
+public/search_index.json.gz
 node_modules/

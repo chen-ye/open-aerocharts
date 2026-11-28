@@ -5,6 +5,8 @@ Generates a JSON file mapping identifiers to their coordinates and metadata,
 optimized for client-side search.
 """
 
+import gzip
+import io
 import json
 import os
 import sys
@@ -15,7 +17,7 @@ from cifparse import CIFP
 
 def build_search_index(
     cifp_path: str = "FAACIFP18",
-    output_path: str = "../client/public/search_index.json",
+    output_path: str = "../client/public/search_index.json.gz",
     nasr_facilities_path: str = "data/nasr_facilities.json",
     nasr_vfr_path: str = "data/nasr_vfr_fixes.json",
 ) -> dict:
@@ -237,8 +239,16 @@ def build_search_index(
 
     index_data = {"fixes": fixes, "procedures": final_procs, "airways": final_airways}
     print(f"Writing index to {output_path}...", flush=True)
-    with open(output_path, "w") as f:
-        json.dump(index_data, f)
+    if output_path.endswith(".gz"):
+        with (
+            open(output_path, "wb") as raw_f,
+            gzip.GzipFile(filename="", mode="wb", fileobj=raw_f, compresslevel=9, mtime=0) as gz_f,
+            io.TextIOWrapper(gz_f, encoding="utf-8") as f,
+        ):
+            json.dump(index_data, f, separators=(",", ":"))
+    else:
+        with open(output_path, "w", encoding="utf-8") as f:
+            json.dump(index_data, f)
 
     print(f"Done. Index size: {os.path.getsize(output_path) / 1024 / 1024:.2f} MB")
     return index_data

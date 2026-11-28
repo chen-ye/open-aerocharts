@@ -14,10 +14,18 @@ import os
 import zipfile
 from collections import defaultdict
 from collections.abc import Iterable
+from contextlib import ExitStack
 
 import requests
 
 from src.common.utils import get_cycle_dates
+from src.nasr.enrichment import (
+    merge_chart_strings,
+    parse_nasr_airway_mcas_csv,
+    parse_nasr_fix_charts_csvs,
+    parse_nasr_frequencies,
+    parse_nasr_navaids_csvs,
+)
 from src.nasr.facilities import _open_csv_stream, _parse_coord, parse_nasr_facilities
 from src.nasr.pja import parse_pja_csv
 
@@ -66,6 +74,7 @@ def parse_nasr_fixes_csv(csv_stream: Iterable[str] | str | os.PathLike[str]) -> 
             fix_use = (row.get("FIX_USE_CODE") or "").strip()
             charts = (row.get("CHARTS") or "").strip()
             state = (row.get("STATE_CODE") or "").strip()
+            region = (row.get("ICAO_REGION_CODE") or "").strip().upper()
             compulsory_raw = (row.get("COMPULSORY") or row.get("ATC_COMPULSORY") or "").strip().upper()
             compulsory = bool(compulsory_raw) and compulsory_raw not in {"N", "NO", "NONE"}
             name = (row.get("NAME") or "").strip()
@@ -79,6 +88,8 @@ def parse_nasr_fixes_csv(csv_stream: Iterable[str] | str | os.PathLike[str]) -> 
                     "charts": charts,
                     "compulsory": compulsory,
                 }
+                if region:
+                    entry["region"] = region
                 if name:
                     entry["name"] = name
                 vfr_waypoints.append(entry)
@@ -94,6 +105,8 @@ def parse_nasr_fixes_csv(csv_stream: Iterable[str] | str | os.PathLike[str]) -> 
                         "fix_use": fix_use,
                         "compulsory": compulsory,
                     }
+                    if region:
+                        entry["region"] = region
                     if name:
                         entry["name"] = name
                     sectional_fixes.append(entry)
@@ -210,6 +223,9 @@ def get_airport_metadata() -> dict[str, dict]:
     pja_raw_path = "data/pja_raw.geojson"
     vfr_fixes_path = "data/nasr_vfr_fixes.json"
     nasr_mtr_path = "data/nasr_mtr_raw.json"
+    nasr_navaids_path = "data/nasr_navaids.json"
+    nasr_fix_charts_path = "data/nasr_fix_charts.json"
+    nasr_airway_mcas_path = "data/nasr_airway_mcas.json"
 
     if (
         os.path.exists(cache_path)
@@ -218,6 +234,9 @@ def get_airport_metadata() -> dict[str, dict]:
         and os.path.exists(pja_raw_path)
         and os.path.exists(vfr_fixes_path)
         and os.path.exists(nasr_mtr_path)
+        and os.path.exists(nasr_navaids_path)
+        and os.path.exists(nasr_fix_charts_path)
+        and os.path.exists(nasr_airway_mcas_path)
     ):
         with open(cycle_path) as f:
             if f.read().strip() == cycle_date:
@@ -244,28 +263,50 @@ def get_airport_metadata() -> dict[str, dict]:
     metadata_lookup: dict[str, dict] = {}
     vfr_fixes: dict = {"vfr_waypoints": [], "sectional_fixes": []}
     mtr_data: dict = {"routes": {}, "points": {}}
+    frequencies_by_facility: dict[str, list[dict]] = {}
+    navaids_data: list[dict] = []
+    fix_charts_data: dict = {"by_key": {}, "by_id": {}}
+    airway_mcas_data: dict = {}
 
     with zipfile.ZipFile(io.BytesIO(r.content)) as z:
         apt_filename = None
         rwy_filename = None
         pja_filename = None
         fix_filename = None
+        fix_chrt_filename = None
         mtr_base_filename = None
         mtr_pt_filename = None
+        frq_filename = None
+        nav_base_filename = None
+        nav_rmk_filename = None
+        nav_ckpt_filename = None
+        awy_seg_alt_filename = None
         for name in z.namelist():
-            upper_name = name.upper()
-            if apt_filename is None and upper_name.endswith("APT_BASE.CSV"):
+            basename = name.upper().rsplit("/", 1)[-1]
+            if apt_filename is None and basename == "APT_BASE.CSV":
                 apt_filename = name
-            elif rwy_filename is None and upper_name.endswith("APT_RWY.CSV"):
+            elif rwy_filename is None and basename == "APT_RWY.CSV":
                 rwy_filename = name
-            elif pja_filename is None and upper_name.endswith("PJA_BASE.CSV"):
+            elif pja_filename is None and basename == "PJA_BASE.CSV":
                 pja_filename = name
-            elif fix_filename is None and upper_name.endswith("FIX_BASE.CSV"):
+            elif fix_filename is None and basename == "FIX_BASE.CSV":
                 fix_filename = name
-            elif mtr_base_filename is None and upper_name.endswith("MTR_BASE.CSV"):
+            elif fix_chrt_filename is None and basename == "FIX_CHRT.CSV":
+                fix_chrt_filename = name
+            elif mtr_base_filename is None and basename == "MTR_BASE.CSV":
                 mtr_base_filename = name
-            elif mtr_pt_filename is None and upper_name.endswith("MTR_PT.CSV"):
+            elif mtr_pt_filename is None and basename == "MTR_PT.CSV":
                 mtr_pt_filename = name
+            elif frq_filename is None and basename == "FRQ.CSV":
+                frq_filename = name
+            elif nav_base_filename is None and basename == "NAV_BASE.CSV":
+                nav_base_filename = name
+            elif nav_rmk_filename is None and basename == "NAV_RMK.CSV":
+                nav_rmk_filename = name
+            elif nav_ckpt_filename is None and basename == "NAV_CKPT.CSV":
+                nav_ckpt_filename = name
+            elif awy_seg_alt_filename is None and basename == "AWY_SEG_ALT.CSV":
+                awy_seg_alt_filename = name
 
         if apt_filename:
             print(f"Parsing {apt_filename} for airport facilities and metadata...")
@@ -280,6 +321,47 @@ def get_airport_metadata() -> dict[str, dict]:
                     facilities, metadata_lookup = parse_nasr_facilities(apt_stream, None)
         else:
             print("Warning: APT_BASE.csv not found in the NASR zip.")
+
+        if frq_filename:
+            print(f"Parsing {frq_filename} for facility frequencies...")
+            with z.open(frq_filename) as f:
+                frequencies_by_facility = parse_nasr_frequencies(io.TextIOWrapper(f, encoding="utf-8", errors="replace"))
+            print(f"Parsed frequencies for {len(frequencies_by_facility)} facilities.")
+        else:
+            print("Warning: FRQ.csv not found in the NASR zip.")
+
+        if frequencies_by_facility:
+            for fac in facilities:
+                combined_freqs: list[dict] = []
+                seen_freqs: set[tuple[tuple[str, object], ...]] = set()
+                candidate_keys = [
+                    k
+                    for k in dict.fromkeys(
+                        (
+                            (fac.get("arpt_id") or "").strip(),
+                            (fac.get("icao_id") or "").strip(),
+                            (fac.get("id") or "").strip(),
+                        )
+                    )
+                    if k
+                ]
+                for key in candidate_keys:
+                    for entry in frequencies_by_facility.get(key, ()):
+                        dedup_key = tuple(sorted(entry.items()))
+                        if dedup_key not in seen_freqs:
+                            seen_freqs.add(dedup_key)
+                            combined_freqs.append(entry)
+                if combined_freqs:
+                    fac["frequencies"] = combined_freqs
+                    for key in candidate_keys:
+                        if key in metadata_lookup:
+                            metadata_lookup[key]["frequencies"] = combined_freqs
+
+            for key, meta in metadata_lookup.items():
+                if "frequencies" not in meta:
+                    freqs = frequencies_by_facility.get(key)
+                    if freqs:
+                        meta["frequencies"] = freqs
 
         if pja_filename:
             print(f"Parsing {pja_filename} for parachute jump areas...")
@@ -298,6 +380,62 @@ def get_airport_metadata() -> dict[str, dict]:
             print(f"Parsed {len(vfr_fixes['vfr_waypoints'])} VFR waypoints and {len(vfr_fixes['sectional_fixes'])} sectional fixes.")
         else:
             print("Warning: FIX_BASE.csv not found in the NASR zip.")
+
+        if fix_filename or fix_chrt_filename:
+            with ExitStack() as stack:
+                base_f = (
+                    io.TextIOWrapper(stack.enter_context(z.open(fix_filename)), encoding="utf-8", errors="replace")
+                    if fix_filename
+                    else None
+                )
+                chrt_f = (
+                    io.TextIOWrapper(stack.enter_context(z.open(fix_chrt_filename)), encoding="utf-8", errors="replace")
+                    if fix_chrt_filename
+                    else None
+                )
+                fix_charts_data = parse_nasr_fix_charts_csvs(base_f, chrt_f)
+            if fix_chrt_filename:
+                print(f"Parsed chart designations for {len(fix_charts_data['by_key'])} fix/region pairs.")
+                by_key = fix_charts_data.get("by_key") or {}
+                by_id = fix_charts_data.get("by_id") or {}
+                for group_key in ("vfr_waypoints", "sectional_fixes"):
+                    for item in vfr_fixes.get(group_key, []):
+                        item_id = (item.get("id") or "").strip()
+                        item_region = (item.get("region") or "").strip().upper()
+                        extra_charts = (by_key.get(f"{item_id}|{item_region}") if item_region else None) or by_id.get(item_id, "")
+                        if extra_charts:
+                            item["charts"] = merge_chart_strings(item.get("charts", ""), extra_charts)
+            else:
+                print("Warning: FIX_CHRT.csv not found in the NASR zip.")
+        else:
+            print("Warning: FIX_CHRT.csv not found in the NASR zip.")
+
+        if nav_base_filename:
+            print(f"Parsing navaid enrichment CSVs ({nav_base_filename}, {nav_rmk_filename}, {nav_ckpt_filename})...")
+            with ExitStack() as stack:
+                base_f = io.TextIOWrapper(stack.enter_context(z.open(nav_base_filename)), encoding="utf-8", errors="replace")
+                rmk_f = (
+                    io.TextIOWrapper(stack.enter_context(z.open(nav_rmk_filename)), encoding="utf-8", errors="replace")
+                    if nav_rmk_filename
+                    else None
+                )
+                ckpt_f = (
+                    io.TextIOWrapper(stack.enter_context(z.open(nav_ckpt_filename)), encoding="utf-8", errors="replace")
+                    if nav_ckpt_filename
+                    else None
+                )
+                navaids_data = parse_nasr_navaids_csvs(base_f, rmk_f, ckpt_f)
+            print(f"Parsed {len(navaids_data)} enriched NASR navaids.")
+        else:
+            print("Warning: NAV_BASE.csv not found in the NASR zip.")
+
+        if awy_seg_alt_filename:
+            print(f"Parsing {awy_seg_alt_filename} for airway MCAs...")
+            with z.open(awy_seg_alt_filename) as f:
+                airway_mcas_data = parse_nasr_airway_mcas_csv(io.TextIOWrapper(f, encoding="utf-8", errors="replace"))
+            print(f"Parsed {len(airway_mcas_data)} airway segment MCAs.")
+        else:
+            print("Warning: AWY_SEG_ALT.csv not found in the NASR zip.")
 
         if mtr_base_filename or mtr_pt_filename:
             print(f"Parsing MTR CSVs ({mtr_base_filename}, {mtr_pt_filename})...")
@@ -336,6 +474,12 @@ def get_airport_metadata() -> dict[str, dict]:
         json.dump(vfr_fixes, f)
     with open(nasr_mtr_path, "w") as f:
         json.dump(mtr_data, f)
+    with open(nasr_navaids_path, "w") as f:
+        json.dump(navaids_data, f)
+    with open(nasr_fix_charts_path, "w") as f:
+        json.dump(fix_charts_data, f)
+    with open(nasr_airway_mcas_path, "w") as f:
+        json.dump(airway_mcas_data, f)
     with open(cycle_path, "w") as f:
         f.write(cycle_date)
 
@@ -376,3 +520,30 @@ def load_nasr_mtr_data() -> dict:
         with open(nasr_mtr_path) as f:
             return json.load(f)
     return {"routes": {}, "points": {}}
+
+
+def load_nasr_navaids() -> list[dict]:
+    """Fast check: returns the cached NASR navaids enrichment list if it exists, otherwise empty list."""
+    nasr_navaids_path = "data/nasr_navaids.json"
+    if os.path.exists(nasr_navaids_path):
+        with open(nasr_navaids_path) as f:
+            return json.load(f)
+    return []
+
+
+def load_nasr_fix_charts() -> dict:
+    """Fast check: returns the cached NASR fix charting designations if they exist, otherwise empty stub."""
+    nasr_fix_charts_path = "data/nasr_fix_charts.json"
+    if os.path.exists(nasr_fix_charts_path):
+        with open(nasr_fix_charts_path) as f:
+            return json.load(f)
+    return {"by_key": {}, "by_id": {}}
+
+
+def load_nasr_airway_mcas() -> dict:
+    """Fast check: returns the cached NASR airway MCAs if they exist, otherwise empty dict."""
+    nasr_airway_mcas_path = "data/nasr_airway_mcas.json"
+    if os.path.exists(nasr_airway_mcas_path):
+        with open(nasr_airway_mcas_path) as f:
+            return json.load(f)
+    return {}
