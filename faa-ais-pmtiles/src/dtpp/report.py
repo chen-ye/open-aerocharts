@@ -6,14 +6,21 @@ import argparse
 import datetime
 import json
 import math
+import re
 import statistics
 from collections import defaultdict
 from pathlib import Path
 from typing import Any
 
+import numpy as np
+import shapely
 from PIL import Image, ImageDraw
-from shapely.geometry import MultiPolygon, Polygon
+from shapely import STRtree
+from shapely.affinity import translate
+from shapely.geometry import LineString, MultiLineString, MultiPolygon, Point, Polygon, box, shape
+from shapely.geometry.base import BaseGeometry
 
+from src.diagrams import project_from_aeqd, project_to_aeqd
 from src.dtpp import (
     DTPP_CACHE_DIR,
     DTPP_GEOREF_PATH,
@@ -24,6 +31,7 @@ from src.dtpp import (
 )
 from src.dtpp.georef import (
     AirportRef,
+    apply_affine_geom,
     apply_affine_pt,
     load_runway_refs,
 )
@@ -34,6 +42,21 @@ DEFAULT_EXAMPLES_PATH = Path("reports/dtpp_alignment_examples.png")
 DEFAULT_HOTSPOTS_RAW_PATH = Path("data/dtpp_hotspots_raw.geojson")
 DEFAULT_PAVEMENT_RAW_PATH = Path("data/dtpp_pavement_raw.geojson")
 DEFAULT_RUNWAYS_PATH = Path("data/diagrams/runways.geojsonl")
+DEFAULT_AIRPORTS_PATH = Path("data/airports.geojson")
+DEFAULT_OSM_LINES_PATH = Path("data/osm_aeroways_lines_raw.geojson")
+DEFAULT_OSM_POLYGONS_PATH = Path("data/osm_aeroways_polygons_raw.geojson")
+
+UNPAVED_SURFACES = frozenset({"grass", "dirt", "gravel", "unpaved", "turf", "compacted", "ground"})
+DEFECT_BUCKETS = (
+    "georef_bug",
+    "joint_rigid_shift",
+    "parallel_taxiway_offset",
+    "missing_in_dtpp",
+    "edge_width_or_minor",
+    "military_no_pavement",
+)
+_XMP_CREATE_DATE_RE = re.compile(rb'xmp:CreateDate>([^<]+)<|xmp:CreateDate="([^"]+)"')
+_SHIFT_GRID_RANGE = range(-30, 31, 3)
 
 
 def _cycle_to_iso_date(cycle: str | None) -> str:
@@ -100,11 +123,387 @@ def _point_in_any_box(x: float, y: float, boxes: list[tuple[float, ...]]) -> boo
 
 
 def _iter_polys(geom: Any) -> list[Polygon]:
+    if geom is None or geom.is_empty:
+        return []
+    if not geom.is_valid:
+        geom = shapely.make_valid(geom)
     if isinstance(geom, Polygon):
-        return [geom]
+        return [geom] if geom.area > 0.0 else []
     if isinstance(geom, MultiPolygon):
-        return list(geom.geoms)
+        return [p for p in geom.geoms if not p.is_empty and p.area > 0.0]
+    if hasattr(geom, "geoms"):
+        out: list[Polygon] = []
+        for sub in geom.geoms:
+            out.extend(_iter_polys(sub))
+        return out
     return []
+
+
+def _iter_lines(geom: Any) -> list[LineString]:
+    if geom is None or geom.is_empty:
+        return []
+    if isinstance(geom, LineString):
+        return [geom] if len(geom.coords) >= 2 and geom.length > 0.0 else []
+    if isinstance(geom, MultiLineString):
+        return [ln for ln in geom.geoms if len(ln.coords) >= 2 and ln.length > 0.0]
+    if hasattr(geom, "geoms"):
+        out: list[LineString] = []
+        for sub in geom.geoms:
+            out.extend(_iter_lines(sub))
+        return out
+    return []
+
+
+def _is_unpaved_surface(props: dict[str, Any] | None) -> bool:
+    if not props:
+        return False
+    surf = str(props.get("surface") or "").strip().lower()
+    return surf in UNPAVED_SURFACES
+
+
+def _read_xmp_create_date(pdf_path: Path) -> str | None:
+    """Fast informational extraction of `xmp:CreateDate` (YYYY-MM-DD) from raw PDF bytes."""
+    if not pdf_path.exists():
+        return None
+    try:
+        data = pdf_path.read_bytes()
+    except OSError:
+        return None
+    m = _XMP_CREATE_DATE_RE.search(data)
+    if not m:
+        return None
+    raw = (m.group(1) or m.group(2)).decode("utf-8", errors="ignore").strip()
+    return raw[:10] if len(raw) >= 10 else (raw or None)
+
+
+def _sample_lines_xy(geom: BaseGeometry | None, step_m: float) -> list[tuple[float, float]]:
+    pts: list[tuple[float, float]] = []
+    if geom is None or geom.is_empty:
+        return pts
+    step = max(step_m, 0.5)
+    for ln in _iter_lines(geom):
+        n = max(2, int(math.ceil(ln.length / step)) + 1)
+        for dist in np.linspace(0.0, ln.length, n):
+            p = ln.interpolate(float(dist))
+            pts.append((float(p.x), float(p.y)))
+    return pts
+
+
+def _filter_airport_osm_geometry(
+    *,
+    lon0: float,
+    lat0: float,
+    rwy_union_aeqd: BaseGeometry,
+    planview_bbox_pt: list[float] | tuple[float, ...] | None,
+    affine_pdf_to_aeqd: list[float] | tuple[float, ...] | None,
+    own_pt_wgs: Point,
+    neighbor_pts_wgs: list[Point],
+    osm_taxiways: list[tuple[BaseGeometry, dict[str, Any]]],
+    osm_aprons: list[tuple[BaseGeometry, dict[str, Any]]],
+) -> tuple[BaseGeometry | None, BaseGeometry | None]:
+    """Clip paved OSM taxiways and aprons to the airport's planview and exclude neighbor-airport bleed."""
+    rx0, ry0, rx1, ry1 = rwy_union_aeqd.bounds
+    clip_box: BaseGeometry = box(rx0 - 1500.0, ry0 - 1500.0, rx1 + 1500.0, ry1 + 1500.0)
+    if planview_bbox_pt and len(planview_bbox_pt) == 4 and affine_pdf_to_aeqd and len(affine_pdf_to_aeqd) == 6:
+        m = tuple(float(v) for v in affine_pdf_to_aeqd)
+        pv_aeqd = apply_affine_geom(box(*[float(v) for v in planview_bbox_pt]), m)
+        pv_inter = clip_box.intersection(pv_aeqd)
+        if not pv_inter.is_empty:
+            clip_box = pv_inter
+
+    own_pt_aeqd = project_to_aeqd(own_pt_wgs, lon0, lat0)
+    neighbors_aeqd = [project_to_aeqd(pt, lon0, lat0) for pt in neighbor_pts_wgs]
+
+    def _closer_to_neighbor(pt_aeqd: Point) -> bool:
+        if not neighbors_aeqd:
+            return False
+        d_own = own_pt_aeqd.distance(pt_aeqd)
+        return any(op.distance(pt_aeqd) < d_own for op in neighbors_aeqd)
+
+    local_tx: list[LineString] = []
+    for geom_wgs, props in osm_taxiways:
+        if _is_unpaved_surface(props):
+            continue
+        la = project_to_aeqd(geom_wgs, lon0, lat0)
+        if not la.intersects(clip_box):
+            continue
+        for ln in _iter_lines(la.intersection(clip_box)):
+            coords = list(ln.coords)
+            for a, b in zip(coords, coords[1:], strict=False):
+                seg = LineString([a, b])
+                if seg.length <= 0.0:
+                    continue
+                if _closer_to_neighbor(seg.interpolate(0.5, normalized=True)):
+                    continue
+                local_tx.append(seg)
+
+    local_ap: list[Polygon] = []
+    for geom_wgs, props in osm_aprons:
+        if _is_unpaved_surface(props):
+            continue
+        pa = project_to_aeqd(geom_wgs, lon0, lat0)
+        if not pa.intersects(clip_box):
+            continue
+        for poly in _iter_polys(pa.intersection(clip_box)):
+            if _closer_to_neighbor(poly.representative_point()):
+                continue
+            local_ap.append(poly)
+
+    tx_union = shapely.union_all(local_tx) if local_tx else None
+    ap_union = shapely.union_all(local_ap) if local_ap else None
+    return tx_union, ap_union
+
+
+def compute_disagreement_metrics(
+    *,
+    dtpp_pavement_aeqd: BaseGeometry | None,
+    rwy_union_aeqd: BaseGeometry,
+    tx_union_aeqd: BaseGeometry | None,
+    apron_union_aeqd: BaseGeometry | None,
+) -> dict[str, Any]:
+    """Compute filtered containment, absent OSM apron area, d_p90_m, and joint 2D rigid-shift deltas."""
+    has_dtpp = dtpp_pavement_aeqd is not None and not dtpp_pavement_aeqd.is_empty
+    cov_base = shapely.union_all([dtpp_pavement_aeqd, rwy_union_aeqd]) if has_dtpp else rwy_union_aeqd
+    cov2 = cov_base.buffer(2.0)
+    cov45 = cov_base.buffer(4.5)
+
+    tx_len = float(tx_union_aeqd.length) if tx_union_aeqd is not None and not tx_union_aeqd.is_empty else 0.0
+    if tx_len > 0.0 and tx_union_aeqd is not None:
+        in_m = float(tx_union_aeqd.intersection(cov2).length)
+        frac2: float | None = in_m / tx_len
+        out2_m = max(0.0, tx_len - in_m)
+    else:
+        frac2 = None
+        out2_m = 0.0
+
+    absent_osm_apron_m2 = 0.0
+    if apron_union_aeqd is not None and not apron_union_aeqd.is_empty:
+        diff = apron_union_aeqd.difference(cov45)
+        absent_osm_apron_m2 = sum(p.area for p in _iter_polys(diff) if p.area >= 400.0)
+
+    d_p90_m = 0.0
+    if tx_union_aeqd is not None and out2_m > 0.0:
+        uncov_tx = tx_union_aeqd.difference(cov2)
+        uncov_pts = _sample_lines_xy(uncov_tx, step_m=10.0)
+        if uncov_pts:
+            dists = [cov_base.distance(Point(x, y)) for x, y in uncov_pts]
+            d_p90_m = float(np.percentile(dists, 90))
+
+    tx_f2_gain = 0.0
+    apron_cov_delta = 0.0
+    best_dx = 0
+    best_dy = 0
+    if has_dtpp and dtpp_pavement_aeqd is not None and tx_union_aeqd is not None and frac2 is not None and frac2 < 0.85:
+        step = min(6.0, max(1.0, tx_len / 4.0))
+        pts_tx = _sample_lines_xy(tx_union_aeqd, step_m=step)
+        if pts_tx:
+            xs = np.array([p[0] for p in pts_tx], dtype=np.float64)
+            ys = np.array([p[1] for p in pts_tx], dtype=np.float64)
+            dtpp2 = dtpp_pavement_aeqd.buffer(2.0)
+            in_rwy = shapely.contains_xy(rwy_union_aeqd.buffer(2.0), xs, ys)
+            base_f = float((shapely.contains_xy(dtpp2, xs, ys) | in_rwy).mean())
+            best_f = base_f
+            best_norm = 0
+            for dx in _SHIFT_GRID_RANGE:
+                for dy in _SHIFT_GRID_RANGE:
+                    if dx == 0 and dy == 0:
+                        continue
+                    f = float((shapely.contains_xy(dtpp2, xs - dx, ys - dy) | in_rwy).mean())
+                    norm_sq = dx * dx + dy * dy
+                    if f > best_f + 1e-12 or (abs(f - best_f) <= 1e-12 and norm_sq < best_norm):
+                        best_f = f
+                        best_dx = dx
+                        best_dy = dy
+                        best_norm = norm_sq
+            tx_f2_gain = max(0.0, best_f - base_f)
+            if apron_union_aeqd is not None and apron_union_aeqd.area > 0.0 and (best_dx or best_dy):
+                ap_area = float(apron_union_aeqd.area)
+                base_ap_cov = float(apron_union_aeqd.intersection(dtpp2).area) / ap_area
+                shifted_dtpp2 = translate(dtpp2, xoff=best_dx, yoff=best_dy)
+                shifted_ap_cov = float(apron_union_aeqd.intersection(shifted_dtpp2).area) / ap_area
+                apron_cov_delta = shifted_ap_cov - base_ap_cov
+
+    return {
+        "frac2": round(frac2, 4) if frac2 is not None else None,
+        "out2_m": round(out2_m, 1),
+        "tx_len_m": round(tx_len, 1),
+        "tx_f2_gain": round(tx_f2_gain, 4),
+        "apron_cov_delta": round(apron_cov_delta, 4),
+        "best_shift_dx_m": best_dx,
+        "best_shift_dy_m": best_dy,
+        "absent_osm_apron_m2": round(absent_osm_apron_m2, 1),
+        "d_p90_m": round(d_p90_m, 1),
+    }
+
+
+def classify_defect_bucket(
+    rec: dict[str, Any],
+    metrics: dict[str, Any],
+    *,
+    is_military_pdf: bool = False,
+) -> str | None:
+    """Classify an airport into one of the 6 triage buckets, or None if clean."""
+    if not rec.get("verified"):
+        if is_military_pdf and rec.get("reject_reason") == "low_centerline_containment":
+            return "military_no_pavement"
+        return "georef_bug"
+
+    iou = rec.get("runway_iou")
+    err = rec.get("median_edge_err_m")
+    if (iou is not None and float(iou) < 0.75) or (err is not None and float(err) > 3.0):
+        return "georef_bug"
+
+    tx_gain = float(metrics.get("tx_f2_gain") or 0.0)
+    ap_delta = float(metrics.get("apron_cov_delta") or 0.0)
+    absent_m2 = float(metrics.get("absent_osm_apron_m2") or 0.0)
+    d_p90 = float(metrics.get("d_p90_m") or 0.0)
+    frac2 = metrics.get("frac2")
+    out2_m = float(metrics.get("out2_m") or 0.0)
+
+    if tx_gain >= 0.15 and ap_delta >= 0.02:
+        return "joint_rigid_shift"
+    if tx_gain >= 0.15 and ap_delta < 0.02:
+        return "parallel_taxiway_offset"
+    if absent_m2 >= 5000.0 and d_p90 >= 50.0 and tx_gain < 0.12:
+        return "missing_in_dtpp"
+    if (frac2 is not None and float(frac2) < 0.75) or out2_m >= 1500.0:
+        return "edge_width_or_minor"
+    return None
+
+
+def _extract_military_pdf_ids(manifest: dict[str, Any]) -> set[str]:
+    """Return airport IDs marked military (`'M'` or `'Y'`) in `apd_manifest.json`."""
+    out: set[str] = set()
+    for rec in manifest.get("records") or []:
+        if str(rec.get("military") or "").strip().upper() in {"M", "Y"}:
+            aid = str(rec.get("airport_id") or "").strip()
+            if aid:
+                out.add(aid)
+    return out
+
+
+def compute_all_audit_metrics(
+    *,
+    georef: dict[str, dict[str, Any]],
+    pavement_raw_path: Path,
+    runways_path: Path,
+    airports_path: Path,
+    osm_lines_path: Path,
+    osm_polygons_path: Path,
+    pdfs_dir: Path,
+) -> tuple[dict[str, dict[str, Any]], dict[str, str | None]]:
+    """Compute filtered OSM-vs-DTPP disagreement metrics and optional XMP CreateDates."""
+    xmp_dates: dict[str, str | None] = {}
+    for aid, rec in georef.items():
+        pdf_name = rec.get("pdf_name") or ""
+        if pdf_name and pdfs_dir.exists():
+            xmp_dates[aid] = _read_xmp_create_date(pdfs_dir / pdf_name)
+
+    if not (pavement_raw_path.exists() and runways_path.exists() and osm_lines_path.exists()):
+        return {}, xmp_dates
+
+    refs = load_runway_refs(runways_path)
+    dtpp_by_id: dict[str, list[BaseGeometry]] = defaultdict(list)
+    for ft in _load_json(pavement_raw_path).get("features") or []:
+        aid = str((ft.get("properties") or {}).get("airport_id") or "").strip()
+        gd = ft.get("geometry")
+        if aid and gd:
+            dtpp_by_id[aid].append(shapely.force_2d(shape(gd)))
+
+    # Index only runway airports (`aid in refs`) so ramp-side heliports don't mask real aprons/taxiways.
+    apt_pts: dict[str, Point] = {}
+    if airports_path.exists():
+        for ft in _load_json(airports_path).get("features") or []:
+            aid = str((ft.get("properties") or {}).get("id") or "").strip()
+            gd = ft.get("geometry")
+            if aid and aid in refs and gd:
+                g = shapely.force_2d(shape(gd))
+                apt_pts[aid] = g if isinstance(g, Point) else g.centroid
+    all_apt_ids = list(apt_pts.keys())
+    apt_tree = STRtree([apt_pts[aid] for aid in all_apt_ids]) if all_apt_ids else None
+
+    osm_twys: list[tuple[BaseGeometry, dict[str, Any]]] = []
+    osm_twy_geoms: list[BaseGeometry] = []
+    for ft in _load_json(osm_lines_path).get("features") or []:
+        props = ft.get("properties") or {}
+        if str(props.get("aeroway") or "").strip().lower() != "taxiway" or _is_unpaved_surface(props):
+            continue
+        gd = ft.get("geometry")
+        if not gd:
+            continue
+        g = shapely.force_2d(shape(gd))
+        if not g.is_empty:
+            osm_twys.append((g, props))
+            osm_twy_geoms.append(g)
+    twy_tree = STRtree(osm_twy_geoms) if osm_twy_geoms else None
+
+    osm_aprons: list[tuple[BaseGeometry, dict[str, Any]]] = []
+    osm_apron_geoms: list[BaseGeometry] = []
+    if osm_polygons_path.exists():
+        for ft in _load_json(osm_polygons_path).get("features") or []:
+            props = ft.get("properties") or {}
+            if str(props.get("aeroway") or "").strip().lower() != "apron" or _is_unpaved_surface(props):
+                continue
+            gd = ft.get("geometry")
+            if not gd:
+                continue
+            g = shapely.force_2d(shape(gd))
+            if isinstance(g, (Polygon, MultiPolygon)) and not g.is_empty:
+                osm_aprons.append((g, props))
+                osm_apron_geoms.append(g)
+    apron_tree = STRtree(osm_apron_geoms) if osm_apron_geoms else None
+
+    metrics_by_id: dict[str, dict[str, Any]] = {}
+    for aid, rec in sorted(georef.items()):
+        if not rec.get("verified"):
+            continue
+        ref = refs.get(aid)
+        if ref is None or aid not in dtpp_by_id:
+            continue
+        lon0, lat0 = ref.lon0, ref.lat0
+        rx0, ry0, rx1, ry1 = ref.rwy_union_aeqd.bounds
+        clip_box: BaseGeometry = box(rx0 - 1500.0, ry0 - 1500.0, rx1 + 1500.0, ry1 + 1500.0)
+        pv_bbox = rec.get("planview_bbox_pt")
+        aff = rec.get("affine_pdf_to_aeqd")
+        if pv_bbox and len(pv_bbox) == 4 and aff and len(aff) == 6:
+            pv_aeqd = apply_affine_geom(box(*[float(v) for v in pv_bbox]), tuple(float(v) for v in aff))
+            pv_inter = clip_box.intersection(pv_aeqd)
+            if not pv_inter.is_empty:
+                clip_box = pv_inter
+        clip_wgs = project_from_aeqd(clip_box, lon0, lat0)
+
+        own_pt_wgs = apt_pts.get(aid, Point(lon0, lat0))
+        neighbor_pts_wgs: list[Point] = []
+        if apt_tree is not None:
+            for idx in apt_tree.query(own_pt_wgs.buffer(0.15)):
+                oid = all_apt_ids[int(idx)]
+                if oid != aid:
+                    neighbor_pts_wgs.append(apt_pts[oid])
+
+        cand_twys = [osm_twys[int(i)] for i in twy_tree.query(clip_wgs, predicate="intersects")] if twy_tree is not None else []
+        cand_aprons = [osm_aprons[int(i)] for i in apron_tree.query(clip_wgs, predicate="intersects")] if apron_tree is not None else []
+
+        tx_u, ap_u = _filter_airport_osm_geometry(
+            lon0=lon0,
+            lat0=lat0,
+            rwy_union_aeqd=ref.rwy_union_aeqd,
+            planview_bbox_pt=pv_bbox,
+            affine_pdf_to_aeqd=aff,
+            own_pt_wgs=own_pt_wgs,
+            neighbor_pts_wgs=neighbor_pts_wgs,
+            osm_taxiways=cand_twys,
+            osm_aprons=cand_aprons,
+        )
+        dtpp_polys = [p for g in dtpp_by_id[aid] for p in _iter_polys(project_to_aeqd(g, lon0, lat0))]
+        dtpp_u = shapely.union_all(dtpp_polys) if dtpp_polys else None
+        metrics_by_id[aid] = compute_disagreement_metrics(
+            dtpp_pavement_aeqd=dtpp_u,
+            rwy_union_aeqd=ref.rwy_union_aeqd,
+            tx_union_aeqd=tx_u,
+            apron_union_aeqd=ap_u,
+        )
+
+    return metrics_by_id, xmp_dates
 
 
 def _select_example_airports(georef: dict[str, dict[str, Any]]) -> list[tuple[str, str]]:
@@ -283,6 +682,26 @@ def render_alignment_examples(
     return output_path
 
 
+def _fallback_metrics(rec: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "frac2": rec.get("osm_taxiway_frac2"),
+        "out2_m": float(rec.get("osm_taxiway_out2_m") or 0.0),
+        "tx_len_m": 0.0,
+        "tx_f2_gain": 0.0,
+        "apron_cov_delta": 0.0,
+        "best_shift_dx_m": 0,
+        "best_shift_dy_m": 0,
+        "absent_osm_apron_m2": 0.0,
+        "d_p90_m": 0.0,
+    }
+
+
+def _fmt_shift(metrics: dict[str, Any]) -> str:
+    dx = int(metrics.get("best_shift_dx_m") or 0)
+    dy = int(metrics.get("best_shift_dy_m") or 0)
+    return f"({dx:+d}, {dy:+d})" if (dx or dy) else "—"
+
+
 def generate_report_markdown(
     manifest: dict[str, Any],
     georef: dict[str, dict[str, Any]],
@@ -290,11 +709,17 @@ def generate_report_markdown(
     hotspot_counts: tuple[int, int],
     include_examples_image: bool = False,
     examples_rel_path: str = "dtpp_alignment_examples.png",
+    audit_metrics: dict[str, dict[str, Any]] | None = None,
+    military_ids: set[str] | None = None,
+    xmp_dates: dict[str, str | None] | None = None,
 ) -> str:
-    """Format the d-TPP alignment & extraction report as Markdown."""
+    """Format the d-TPP alignment & all-defects 3-bucket triage report as Markdown."""
     cycle = str(manifest.get("cycle") or (next(iter(georef.values()), {}).get("cycle") if georef else "unknown"))
     afd_token = str(manifest.get("afd_token") or "unknown")
     gen_date = _cycle_to_iso_date(cycle)
+    mil_ids = military_ids if military_ids is not None else _extract_military_pdf_ids(manifest)
+    metrics_map = audit_metrics or {}
+    xmp_map = xmp_dates or {}
 
     total_listed = manifest.get("total_apd_records")
     selected = manifest.get("selected_count") if manifest.get("selected_count") is not None else len(georef)
@@ -354,7 +779,7 @@ def generate_report_markdown(
             ]
         )
 
-    # Rejection breakdown by reason.
+    # Rejection breakdown by reason + complete list of all rejected airports.
     by_reason: dict[str, list[tuple[str, dict[str, Any]]]] = defaultdict(list)
     for aid, r in rejected_recs:
         reason = str(r.get("reject_reason") or "unknown")
@@ -384,21 +809,56 @@ def generate_report_markdown(
                 for aid, r in items_sorted[:4]
             )
             lines.append(f"| `{reason}` | {len(items)} | {examples_str} |")
+        lines.extend(
+            [
+                "",
+                f"### All Rejected Airports ({len(rejected_recs)})",
+                "",
+                "| Airport | Bucket | Reject Reason | IoU | Edge Err (m) | Raw `frac2` | XMP CreateDate |",
+                "| :--- | :--- | :--- | ---: | ---: | ---: | :--- |",
+            ]
+        )
+        for aid, r in sorted(rejected_recs, key=lambda kv: (str(kv[1].get("reject_reason") or ""), kv[0])):
+            bkt = classify_defect_bucket(r, _fallback_metrics(r), is_military_pdf=(aid in mil_ids))
+            lines.append(
+                f"| `{aid}` | `{bkt}` | `{r.get('reject_reason') or 'unknown'}` | "
+                f"{_fmt_opt(r.get('runway_iou'), '.4f')} | {_fmt_opt(r.get('median_edge_err_m'), '.2f')} | "
+                f"{_fmt_opt(r.get('osm_taxiway_frac2'), '.4f')} | `{xmp_map.get(aid) or '—'}` |"
+            )
     lines.append("")
 
-    # OSM taxiway centerline containment summary.
-    frac2_vals = sorted(float(r["osm_taxiway_frac2"]) for _, r in verified_recs if r.get("osm_taxiway_frac2") is not None)
-    out2_warnings = [
-        (aid, r)
-        for aid, r in verified_recs
-        if (r.get("osm_taxiway_frac2") is not None and float(r["osm_taxiway_frac2"]) < 0.75)
-        or (r.get("osm_taxiway_out2_m") is not None and float(r["osm_taxiway_out2_m"]) >= 1500.0)
-    ]
-    out2_warnings.sort(key=lambda kv: (float(kv[1].get("osm_taxiway_frac2") or 1.0), -(float(kv[1].get("osm_taxiway_out2_m") or 0.0))))
+    # Classify ALL airports (no silent truncation) into the 6 triage buckets.
+    bucketed: dict[str, list[tuple[str, dict[str, Any], dict[str, Any]]]] = {b: [] for b in DEFECT_BUCKETS}
+    frac2_vals: list[float] = []
+    clean_verified = 0
+    for aid, r in sorted(georef.items()):
+        m = metrics_map.get(aid) or _fallback_metrics(r)
+        if r.get("verified") and m.get("frac2") is not None:
+            frac2_vals.append(float(m["frac2"]))
+        bkt = classify_defect_bucket(r, m, is_military_pdf=(aid in mil_ids))
+        if bkt is not None:
+            bucketed[bkt].append((aid, r, m))
+        elif r.get("verified"):
+            clean_verified += 1
+    frac2_vals.sort()
+    total_flagged = sum(len(v) for v in bucketed.values())
+
+    bucket_criteria = {
+        "georef_bug": "Non-military rejection, or verified with `runway_iou < 0.75` or `median_edge_err_m > 3.0`",
+        "joint_rigid_shift": "`tx_f2_gain >= +0.15` and `apron_cov_delta >= +0.02` (±30 m, step 3 m)",
+        "parallel_taxiway_offset": "`tx_f2_gain >= +0.15` and `apron_cov_delta < +0.02` (±30 m, step 3 m)",
+        "missing_in_dtpp": "`absent_osm_apron_m2 >= 5000`, `d_p90_m >= 50`, and `tx_f2_gain < 0.12`",
+        "edge_width_or_minor": "Remaining verified with `frac2 < 0.75` or `out2_m >= 1500`",
+        "military_no_pavement": "Military PDF (`manifest.military == M`) rejected for `low_centerline_containment`",
+    }
 
     lines.extend(
         [
             "## OSM Taxiway Centerline Containment (`noOSM` Check)",
+            "",
+            "_Filtered to each diagram's projected `planview_bbox_pt`, excluding neighbor runway-airport bleed "
+            "and unpaved OSM taxiways/aprons (`grass`, `dirt`, `gravel`, `unpaved`, `turf`, `compacted`, `ground`). "
+            "XMP `CreateDate` is informational only and never used for gating._",
             "",
         ]
     )
@@ -408,28 +868,105 @@ def generate_report_markdown(
         lines.extend(
             [
                 f"- **Verified airports measured:** `{len(frac2_vals)}`",
-                f"- **`osm_taxiway_frac2` median:** `{_percentile(frac2_vals, 50):.4f}`",
-                f"- **`osm_taxiway_frac2` p10:** `{_percentile(frac2_vals, 10):.4f}`",
-                f"- **`osm_taxiway_frac2` min:** `{frac2_vals[0]:.4f}`",
-                f"- **Warnings (`frac2 < 0.75` or `out2_m >= 1500`):** `{len(out2_warnings)}`",
+                f"- **Filtered `frac2` median:** `{_percentile(frac2_vals, 50):.4f}`",
+                f"- **Filtered `frac2` p10:** `{_percentile(frac2_vals, 10):.4f}`",
+                f"- **Filtered `frac2` min:** `{frac2_vals[0]:.4f}`",
+                f"- **Clean verified (unflagged):** `{clean_verified}`",
+                f"- **Total flagged across all buckets:** `{total_flagged}`",
                 "",
             ]
         )
-        if out2_warnings:
+
+    lines.extend(
+        [
+            "### Defect Triage Summary",
+            "",
+            "| Bucket | Count | Classification Rule |",
+            "| :--- | ---: | :--- |",
+        ]
+    )
+    for bkt in DEFECT_BUCKETS:
+        lines.append(f"| `{bkt}` | {len(bucketed[bkt])} | {bucket_criteria[bkt]} |")
+    lines.extend(
+        [
+            f"| **Total flagged** | **{total_flagged}** | All defects/warnings listed below (no truncation) |",
+            f"| Clean verified | {clean_verified} | Passed all alignment and containment checks |",
+            "",
+        ]
+    )
+
+    for bkt in DEFECT_BUCKETS:
+        items = bucketed[bkt]
+        lines.extend([f"### `{bkt}` ({len(items)})", ""])
+        if not items:
+            lines.extend(["_None._", ""])
+            continue
+
+        if bkt == "military_no_pavement":
+            items.sort(key=lambda t: t[0])
             lines.extend(
                 [
-                    "| Airport | `osm_taxiway_frac2` | `osm_taxiway_out2_m` | IoU | Edge Err (m) |",
-                    "| :--- | ---: | ---: | ---: | ---: |",
+                    "| Airport | Reject Reason | IoU | Edge Err (m) | Raw `frac2` | XMP CreateDate |",
+                    "| :--- | :--- | ---: | ---: | ---: | :--- |",
                 ]
             )
-            for aid, r in out2_warnings[:25]:
+            for aid, r, _m in items:
                 lines.append(
-                    f"| `{aid}` | {_fmt_opt(r.get('osm_taxiway_frac2'), '.4f')} | "
-                    f"{_fmt_opt(r.get('osm_taxiway_out2_m'), '.1f')} | "
-                    f"{_fmt_opt(r.get('runway_iou'), '.4f')} | "
-                    f"{_fmt_opt(r.get('median_edge_err_m'), '.2f')} |"
+                    f"| `{aid}` | `{r.get('reject_reason') or 'unknown'}` | "
+                    f"{_fmt_opt(r.get('runway_iou'), '.4f')} | {_fmt_opt(r.get('median_edge_err_m'), '.2f')} | "
+                    f"{_fmt_opt(r.get('osm_taxiway_frac2'), '.4f')} | `{xmp_map.get(aid) or '—'}` |"
                 )
             lines.append("")
+            continue
+
+        if bkt == "georef_bug":
+            items.sort(key=lambda t: (bool(t[1].get("verified")), -(float(t[1].get("median_edge_err_m") or 0.0)), t[0]))
+            lines.extend(
+                [
+                    (
+                        "| Airport | Status / Reason | IoU | Edge Err (m) | `frac2` | `out2_m` | "
+                        "`tx_f2_gain` | `apron_cov_delta` | `absent_osm_apron_m2` | `d_p90_m` | XMP CreateDate |"
+                    ),
+                    "| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :--- |",
+                ]
+            )
+            for aid, r, m in items:
+                status = "verified_wn" if r.get("verified") else str(r.get("reject_reason") or "unknown")
+                lines.append(
+                    f"| `{aid}` | `{status}` | {_fmt_opt(r.get('runway_iou'), '.4f')} | "
+                    f"{_fmt_opt(r.get('median_edge_err_m'), '.2f')} | {_fmt_opt(m.get('frac2'), '.4f')} | "
+                    f"{_fmt_opt(m.get('out2_m'), '.1f')} | {_fmt_opt(m.get('tx_f2_gain'), '+.4f')} | "
+                    f"{_fmt_opt(m.get('apron_cov_delta'), '+.4f')} | {_fmt_opt(m.get('absent_osm_apron_m2'), '.0f')} | "
+                    f"{_fmt_opt(m.get('d_p90_m'), '.1f')} | `{xmp_map.get(aid) or '—'}` |"
+                )
+            lines.append("")
+            continue
+
+        if bkt in ("joint_rigid_shift", "parallel_taxiway_offset"):
+            items.sort(key=lambda t: (-float(t[2].get("tx_f2_gain") or 0.0), float(t[2].get("frac2") or 1.0), t[0]))
+        elif bkt == "missing_in_dtpp":
+            items.sort(key=lambda t: (-float(t[2].get("absent_osm_apron_m2") or 0.0), -float(t[2].get("d_p90_m") or 0.0), t[0]))
+        else:
+            items.sort(key=lambda t: (float(t[2].get("frac2") or 1.0), -float(t[2].get("out2_m") or 0.0), t[0]))
+
+        lines.extend(
+            [
+                (
+                    "| Airport | `frac2` | `out2_m` | `tx_f2_gain` | `apron_cov_delta` | "
+                    "Shift (dx, dy m) | `absent_osm_apron_m2` | `d_p90_m` | IoU | Edge Err (m) | XMP CreateDate |"
+                ),
+                "| :--- | ---: | ---: | ---: | ---: | :--- | ---: | ---: | ---: | ---: | :--- |",
+            ]
+        )
+        for aid, r, m in items:
+            lines.append(
+                f"| `{aid}` | {_fmt_opt(m.get('frac2'), '.4f')} | {_fmt_opt(m.get('out2_m'), '.1f')} | "
+                f"{_fmt_opt(m.get('tx_f2_gain'), '+.4f')} | {_fmt_opt(m.get('apron_cov_delta'), '+.4f')} | "
+                f"`{_fmt_shift(m)}` | {_fmt_opt(m.get('absent_osm_apron_m2'), '.0f')} | "
+                f"{_fmt_opt(m.get('d_p90_m'), '.1f')} | {_fmt_opt(r.get('runway_iou'), '.4f')} | "
+                f"{_fmt_opt(r.get('median_edge_err_m'), '.2f')} | `{xmp_map.get(aid) or '—'}` |"
+            )
+        lines.append("")
 
     return "\n".join(lines).rstrip() + "\n"
 
@@ -440,6 +977,9 @@ def build_dtpp_report(
     hotspots_raw_path: Path | str = DEFAULT_HOTSPOTS_RAW_PATH,
     pavement_raw_path: Path | str = DEFAULT_PAVEMENT_RAW_PATH,
     runways_path: Path | str = DEFAULT_RUNWAYS_PATH,
+    airports_path: Path | str = DEFAULT_AIRPORTS_PATH,
+    osm_lines_path: Path | str = DEFAULT_OSM_LINES_PATH,
+    osm_polygons_path: Path | str = DEFAULT_OSM_POLYGONS_PATH,
     report_path: Path | str = DEFAULT_REPORT_PATH,
     examples_path: Path | str = DEFAULT_EXAMPLES_PATH,
     render_examples: bool = False,
@@ -450,6 +990,15 @@ def build_dtpp_report(
     georef = _load_json(Path(georef_path))
     pavement_counts = _count_geojson_features(Path(pavement_raw_path))
     hotspot_counts = _count_geojson_features(Path(hotspots_raw_path))
+    audit_metrics, xmp_dates = compute_all_audit_metrics(
+        georef=georef,
+        pavement_raw_path=Path(pavement_raw_path),
+        runways_path=Path(runways_path),
+        airports_path=Path(airports_path),
+        osm_lines_path=Path(osm_lines_path),
+        osm_polygons_path=Path(osm_polygons_path),
+        pdfs_dir=cache_p / DTPP_PDFS_DIRNAME,
+    )
 
     ex_p = Path(examples_path)
     if render_examples and georef:
@@ -469,6 +1018,9 @@ def build_dtpp_report(
         hotspot_counts=hotspot_counts,
         include_examples_image=include_img,
         examples_rel_path=rel_img,
+        audit_metrics=audit_metrics,
+        military_ids=_extract_military_pdf_ids(manifest),
+        xmp_dates=xmp_dates,
     )
     rep_p.parent.mkdir(parents=True, exist_ok=True)
     rep_p.write_text(md, encoding="utf-8")
@@ -485,6 +1037,9 @@ def main() -> None:
     parser.add_argument("--hotspots-raw", default=str(DEFAULT_HOTSPOTS_RAW_PATH))
     parser.add_argument("--pavement-raw", default=str(DEFAULT_PAVEMENT_RAW_PATH))
     parser.add_argument("--runways", default=str(DEFAULT_RUNWAYS_PATH))
+    parser.add_argument("--airports", default=str(DEFAULT_AIRPORTS_PATH))
+    parser.add_argument("--osm-lines", default=str(DEFAULT_OSM_LINES_PATH))
+    parser.add_argument("--osm-polygons", default=str(DEFAULT_OSM_POLYGONS_PATH))
     parser.add_argument("--output", default=str(DEFAULT_REPORT_PATH))
     parser.add_argument("--examples-output", default=str(DEFAULT_EXAMPLES_PATH))
     parser.add_argument("--render-examples", action="store_true", help="Render 6-panel PNG of representative alignments.")
@@ -495,6 +1050,9 @@ def main() -> None:
         hotspots_raw_path=args.hotspots_raw,
         pavement_raw_path=args.pavement_raw,
         runways_path=args.runways,
+        airports_path=args.airports,
+        osm_lines_path=args.osm_lines,
+        osm_polygons_path=args.osm_polygons,
         report_path=args.output,
         examples_path=args.examples_output,
         render_examples=args.render_examples,

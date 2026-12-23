@@ -37,6 +37,16 @@ export const sources = {
 		minzoom: 0,
 		maxzoom: 11,
 	},
+	"esri-world-imagery": {
+		type: "raster",
+		tiles: [
+			"https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+		],
+		tileSize: 256,
+		maxzoom: 19,
+		attribution:
+			"Powered by Esri · Source: Esri, Vantor, Earthstar Geographics, and the GIS User Community",
+	},
 } satisfies Record<string, maplibregl.RasterSourceSpecification>;
 
 export default {
@@ -76,6 +86,21 @@ export default {
 				id: "faa-ifrlo",
 				type: "raster",
 				source: "faa-ifrlo",
+			},
+		],
+	},
+	"esri-world-imagery": {
+		version: 8,
+		glyphs:
+			"https://protomaps.github.io/basemaps-assets/fonts/{fontstack}/{range}.pbf",
+		sources: {
+			"esri-world-imagery": sources["esri-world-imagery"],
+		},
+		layers: [
+			{
+				id: "esri-world-imagery",
+				type: "raster",
+				source: "esri-world-imagery",
 			},
 		],
 	},

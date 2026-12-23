@@ -1675,6 +1675,146 @@ class TestDiagramsSurfaceSynthesis(unittest.TestCase):
         assert rounded is not None
         self.assertTrue(shape(rounded).is_valid)
 
+    def test_10_dtpp_surface_overrides_force_osm_without_affecting_am_or_hotspots(self) -> None:
+        """Verify `force_osm_pavement` overrides DTPP pavement -> OSM without altering AM layers or DTPP hotspots."""
+        import io
+        from contextlib import redirect_stdout
+
+        abq_lon, abq_lat = -106.608, 35.039
+        trk_lon, trk_lat = -120.140, 39.320
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            airports_path = _write_fc(
+                os.path.join(tmpdir, "airports.geojson"),
+                [
+                    {
+                        "type": "Feature",
+                        "geometry": {"type": "Point", "coordinates": [abq_lon, abq_lat]},
+                        "properties": {"id": "KABQ", "icao_id": "KABQ", "faa_id": "ABQ", "rank": 1, "longest_runway": 13793},
+                    },
+                    {
+                        "type": "Feature",
+                        "geometry": {"type": "Point", "coordinates": [trk_lon, trk_lat]},
+                        "properties": {"id": "KTRK", "icao_id": "KTRK", "faa_id": "TRK", "rank": 2, "longest_runway": 7001},
+                    },
+                ],
+            )
+            am_aprons_raw = _write_fc(
+                os.path.join(tmpdir, "am_aprons_raw.geojson"),
+                [
+                    {
+                        "type": "Feature",
+                        "geometry": _aeqd_geom_to_geojson(Polygon([(-100, 40), (100, 40), (100, 140), (-100, 140)]), abq_lon, abq_lat),
+                        "properties": {"FAA_ID": "ABQ", "ICAO_ID": "KABQ", "DESIGNATOR": "MAIN", "SURFACE": "1", "APRON_OPER": "2"},
+                    }
+                ],
+            )
+            am_hotspots_raw = _write_fc(
+                os.path.join(tmpdir, "am_hotspots_raw.geojson"),
+                [
+                    {
+                        "type": "Feature",
+                        "geometry": _aeqd_geom_to_geojson(Polygon([(-30, 10), (30, 10), (30, 60), (-30, 60)]), abq_lon, abq_lat),
+                        "properties": {"FAA_ID": "ABQ", "ICAO_ID": "KABQ", "HOT_ID": "1", "CS_TEXT": "AM HS 1"},
+                    }
+                ],
+            )
+            dtpp_hotspots_raw = _write_fc(
+                os.path.join(tmpdir, "dtpp_hotspots_raw.geojson"),
+                [
+                    {
+                        "type": "Feature",
+                        "geometry": _aeqd_geom_to_geojson(Polygon([(-20, 0), (20, 0), (20, 30), (-20, 30)]), trk_lon, trk_lat),
+                        "properties": {"airport_id": "KTRK", "hot_id": "HS 1", "description": "Keep hotspot", "source": "DTPP"},
+                    }
+                ],
+            )
+            dtpp_pavement_raw = _write_fc(
+                os.path.join(tmpdir, "dtpp_pavement_raw.geojson"),
+                [
+                    {
+                        "type": "Feature",
+                        "geometry": _aeqd_geom_to_geojson(Polygon([(-200, -20), (200, -20), (200, 20), (-200, 20)]), trk_lon, trk_lat),
+                        "properties": {"airport_id": "KTRK", "source": "DTPP"},
+                    }
+                ],
+            )
+            osm_polys_raw = _write_fc(
+                os.path.join(tmpdir, "osm_polys.geojson"),
+                [
+                    {
+                        "type": "Feature",
+                        "geometry": _aeqd_geom_to_geojson(Polygon([(-100, -30), (100, -30), (100, 30), (-100, 30)]), trk_lon, trk_lat),
+                        "properties": {"aeroway": "apron", "name": "OSM Fallback Ramp"},
+                    }
+                ],
+            )
+            osm_lines_raw = _write_fc(
+                os.path.join(tmpdir, "osm_lines.geojson"),
+                [
+                    {
+                        "type": "Feature",
+                        "geometry": _aeqd_geom_to_geojson(LineString([(-180, 0), (180, 0)]), trk_lon, trk_lat),
+                        "properties": {"aeroway": "taxiway", "ref": "A", "width": "18"},
+                    }
+                ],
+            )
+            overrides_path = os.path.join(tmpdir, "surface_overrides.json")
+            with open(overrides_path, "w", encoding="utf-8") as f:
+                json.dump(
+                    {
+                        "force_osm_pavement": {
+                            "KTRK": {"reason": "visual QA stale ramp", "added": "2026-12-23"},
+                            "KABQ": {"reason": "should not affect AM", "added": "2026-12-23"},
+                        }
+                    },
+                    f,
+                )
+
+            diag_dir = os.path.join(tmpdir, "diagrams")
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                build_all_surface_layers(
+                    airports_path=airports_path,
+                    nasr_facilities_path="",
+                    nasr_runways_path="",
+                    runways_geojsonl_path="",
+                    runways_fgb_path="",
+                    am_aprons_path=am_aprons_raw,
+                    am_taxiways_path="",
+                    am_stopways_path="",
+                    am_hotspots_path=am_hotspots_raw,
+                    am_windsocks_path="",
+                    am_beacons_path="",
+                    am_buildings_path="",
+                    dof_path="",
+                    dtpp_hotspots_path=dtpp_hotspots_raw,
+                    dtpp_pavement_path=dtpp_pavement_raw,
+                    dtpp_overrides_path=overrides_path,
+                    osm_polygons_path=osm_polys_raw,
+                    osm_lines_path=osm_lines_raw,
+                    osm_points_path="",
+                    diagrams_dir=diag_dir,
+                )
+
+            self.assertIn("visual QA stale ramp", buf.getvalue())
+            self.assertIn("KTRK", buf.getvalue())
+
+            aprons = _read_geojsonl(os.path.join(diag_dir, "am_aprons.geojsonl"))
+            trk_aprons = [a for a in aprons if a["properties"]["airport_id"] == "KTRK"]
+            abq_aprons = [a for a in aprons if a["properties"]["airport_id"] == "KABQ"]
+            self.assertEqual([a["properties"]["source"] for a in trk_aprons], ["OSM"])
+            self.assertEqual(trk_aprons[0]["properties"]["name"], "OSM Fallback Ramp")
+            self.assertEqual([a["properties"]["source"] for a in abq_aprons], ["AM"])
+
+            twys = _read_geojsonl(os.path.join(diag_dir, "am_taxiways.geojsonl"))
+            trk_twys = [t for t in twys if t["properties"]["airport_id"] == "KTRK"]
+            self.assertEqual([t["properties"]["source"] for t in trk_twys], ["OSM"])
+
+            hots = _read_geojsonl(os.path.join(diag_dir, "hotspots.geojsonl"))
+            by_apt = {h["properties"]["airport_id"]: h["properties"]["source"] for h in hots}
+            self.assertEqual(by_apt, {"KABQ": "AM", "KTRK": "DTPP"})
+
 
 if __name__ == "__main__":
     unittest.main()

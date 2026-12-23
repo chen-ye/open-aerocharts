@@ -197,7 +197,12 @@ export const AeroMap: React.FC<AeroMapProps> = ({
 	// Derive light/dark mode and glyph font stack from basemap identifier
 	const isDarkMap = useMemo(() => {
 		const id = basemapUrlOrId.toLowerCase();
-		return id.includes("dark") || id.includes("black");
+		return (
+			id.includes("dark") ||
+			id.includes("black") ||
+			id.includes("imagery") ||
+			id.includes("aerial")
+		);
 	}, [basemapUrlOrId]);
 	const labelFontBold = basemapUrlOrId.toLowerCase().includes("cartocdn.com")
 		? LABEL_FONT_BOLD_CARTO
@@ -2437,6 +2442,32 @@ export const AeroMap: React.FC<AeroMapProps> = ({
 												}}
 											/>
 											<Layer
+												id="proc-rwy-edge-stripes"
+												type="line"
+												source="proc-runway-markings-lines"
+												beforeId="anchor-diagrams-jetbridges"
+												minzoom={12.5}
+												filter={["==", ["get", "kind"], "edge_stripe"]}
+												layout={{ "line-cap": "butt" }}
+												paint={{
+													"line-color": isDarkMap ? "#e8edf5" : "#f8fafc",
+													"line-width": [
+														"interpolate",
+														["linear"],
+														["zoom"],
+														13,
+														0.65,
+														14.5,
+														0.95,
+														15.5,
+														1.3,
+														17,
+														2.0,
+													] as unknown as maplibregl.ExpressionSpecification,
+													"line-opacity": isDarkMap ? 0.84 : 0.88,
+												}}
+											/>
+											<Layer
 												id="proc-rwy-centerline"
 												type="line"
 												source="proc-runway-markings-lines"
@@ -2460,6 +2491,30 @@ export const AeroMap: React.FC<AeroMapProps> = ({
 														2.5,
 													] as unknown as maplibregl.ExpressionSpecification,
 													"line-opacity": isDarkMap ? 0.86 : 0.9,
+												}}
+											/>
+											<Layer
+												id="proc-rwy-aiming-points"
+												type="fill"
+												source="proc-runway-markings-polys"
+												beforeId="anchor-diagrams-jetbridges"
+												minzoom={12.5}
+												filter={["==", ["get", "kind"], "aiming_point"]}
+												paint={{
+													"fill-color": isDarkMap ? "#e8edf5" : "#f8fafc",
+													"fill-opacity": isDarkMap ? 0.9 : 0.94,
+												}}
+											/>
+											<Layer
+												id="proc-rwy-tdz-bars"
+												type="fill"
+												source="proc-runway-markings-polys"
+												beforeId="anchor-diagrams-jetbridges"
+												minzoom={13}
+												filter={["==", ["get", "kind"], "tdz_bar"]}
+												paint={{
+													"fill-color": isDarkMap ? "#e8edf5" : "#f8fafc",
+													"fill-opacity": isDarkMap ? 0.88 : 0.92,
 												}}
 											/>
 											<Layer

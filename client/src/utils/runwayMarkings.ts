@@ -77,12 +77,15 @@ export interface RunwayRecord {
 	end1IlsType: string;
 	end2IlsType: string;
 	markingType: string;
+	surfaceType: string;
 	widthFt: number;
 	lengthFt: number;
 }
 
+export type RunwayMarkingTier = "none" | "basic" | "npi" | "pir";
+
 export interface RunwayPrecedenceScore {
-	/** 3 = Precision (PIR or any ILS), 2 = Non-Precision (NPI), 1 = Basic/Visual */
+	/** 3 = Precision (PIR or any ILS), 2 = Non-Precision (NPI), 1 = Basic/Visual, 0 = Unmarked/Unpaved/Water */
 	categoryTier: number;
 	/** 5 = CAT III, 4 = CAT II, 3 = ILS / ILS/DME, 2 = LOC / LDA / SDF, 0 = none */
 	ilsGrade: number;
@@ -98,9 +101,14 @@ export type RunwayMarkingLineKind =
 	| "piano_key"
 	| "thr_bar_end"
 	| "thr_bar_displaced"
-	| "displaced_shaft";
+	| "displaced_shaft"
+	| "edge_stripe";
 
-export type RunwayMarkingPolyKind = "displaced_arrowhead" | "intersection_mask";
+export type RunwayMarkingPolyKind =
+	| "displaced_arrowhead"
+	| "intersection_mask"
+	| "aiming_point"
+	| "tdz_bar";
 
 export type HoldShortLineKind = "hold_short_solid" | "hold_short_dashed";
 
@@ -189,6 +197,41 @@ function cleanUpper(val: unknown): string {
 	return s === "NONE" ? "" : s;
 }
 
+function rawUpper(val: unknown): string {
+	if (typeof val !== "string") return "";
+	return val.trim().toUpperCase();
+}
+
+function isUnpavedOrWater(r: RunwayRecord): boolean {
+	return (
+		r.surfaceType === "W" ||
+		r.surfaceType === "S" ||
+		r.surfaceType === "5" ||
+		r.markingType === "BUOY"
+	);
+}
+
+/**
+ * Classify a runway into its FAA AC 150/5340-1M painted marking tier.
+ * Explicit `NONE`, `BUOY`, water (`W`), and unpaved (`S`, `5`) surfaces receive no painted markings.
+ */
+export function classifyRunwayMarkingTier(r: RunwayRecord): RunwayMarkingTier {
+	if (isUnpavedOrWater(r) || r.markingType === "NONE") {
+		return "none";
+	}
+	const ilsGrade = Math.max(
+		classifyIlsGrade(r.end1IlsType, r.end1HasIls),
+		classifyIlsGrade(r.end2IlsType, r.end2HasIls),
+	);
+	if (r.markingType === "PIR" || ilsGrade >= 3) {
+		return "pir";
+	}
+	if (r.markingType === "NPI" || ilsGrade === 2) {
+		return "npi";
+	}
+	return "basic";
+}
+
 export function classifyIlsGrade(ilsTypeRaw: string, hasIls: boolean): number {
 	const t = ilsTypeRaw.trim().toUpperCase();
 	if (!t || t === "NONE") {
@@ -237,7 +280,14 @@ export function getRunwayPrecedenceScore(
 
 	const mk = rwy.markingType;
 	let categoryTier = 1;
-	if (mk === "PIR" || rwy.end1HasIls || rwy.end2HasIls || ilsGrade >= 3) {
+	if (isUnpavedOrWater(rwy) || mk === "NONE") {
+		categoryTier = 0;
+	} else if (
+		mk === "PIR" ||
+		rwy.end1HasIls ||
+		rwy.end2HasIls ||
+		ilsGrade >= 3
+	) {
 		categoryTier = 3;
 	} else if (mk === "NPI" || ilsGrade === 2) {
 		categoryTier = 2;
@@ -601,7 +651,8 @@ export function deduplicateRunways(
 				end2HasIls: parseBool(p.end2_has_ils),
 				end1IlsType: cleanUpper(p.end1_ils_type),
 				end2IlsType: cleanUpper(p.end2_ils_type),
-				markingType: cleanUpper(p.marking_type),
+				markingType: rawUpper(p.marking_type),
+				surfaceType: rawUpper(p.surface_type),
 				widthFt: rawWidth !== null && rawWidth > 0 ? rawWidth : 100,
 				lengthFt: rawLength !== null && rawLength > 0 ? rawLength : 0,
 			});
@@ -632,8 +683,27 @@ export function extractAlsLookupFromRunwayLabels(
 	return map;
 }
 
+const AIMING_POINT_MIN_LEN_M = 4200 * FT_TO_M; // ~1,280 m (FAA AC 150/5340-1M §2.5)
+const AIMING_POINT_START_M = 1020 * FT_TO_M; // ~311 m from landing threshold
+const AIMING_POINT_LEN_M = 150 * FT_TO_M; // ~45.7 m
+const TDZ_MIN_LEN_M = 4000 * FT_TO_M; // ~1,220 m (FAA AC 150/5340-1M §2.6)
+const TDZ_BAR_LEN_M = 75 * FT_TO_M; // ~22.9 m
+const TDZ_REF_WIDTH_M = 150 * FT_TO_M; // 45.72 m reference width for AC 150/5340-1M scaling
+const EDGE_STRIPE_MIN_WIDTH_FT = 60;
+const EDGE_STRIPE_INSET_M = 1.5;
+
+// FAA AC 150/5340-1M §2.6.3 touchdown zone pair schedule (1,000 ft slot occupied by aiming point)
+const TDZ_SLOTS = [
+	{ distFt: 500, barsPerSide: 3 },
+	{ distFt: 1500, barsPerSide: 2 },
+	{ distFt: 2000, barsPerSide: 2 },
+	{ distFt: 2500, barsPerSide: 1 },
+	{ distFt: 3000, barsPerSide: 1 },
+] as const;
+
 interface ProjectedRunway {
 	rec: RunwayRecord;
+	markingTier: RunwayMarkingTier;
 	x1: number;
 	y1: number;
 	L: number;
@@ -726,6 +796,7 @@ export function buildProceduralRunwayMarkings(
 
 			projected.push({
 				rec: r,
+				markingTier: classifyRunwayMarkingTier(r),
 				x1,
 				y1,
 				L,
@@ -741,15 +812,15 @@ export function buildProceduralRunwayMarkings(
 
 		for (let idx = 0; idx < projected.length; idx++) {
 			const pr = projected[idx];
-			const { rec: r, x1, y1, L, W, ux, uy, px, py } = pr;
-			const higherOccluders = projected
+			const { rec: r, markingTier, x1, y1, L, W, ux, uy, px, py } = pr;
+			const higherMarked = projected
 				.slice(0, idx)
-				.map((dom) => dom.obbOccluder);
+				.filter((dom) => dom.markingTier !== "none");
+			const higherOccluders = higherMarked.map((dom) => dom.obbOccluder);
 
 			// Emit subtle pavement mask inside crossing intersections so inferior runways-outline
-			// does not draw tic-tac-toe lines across the dominant runway surface.
-			for (let domIdx = 0; domIdx < idx; domIdx++) {
-				const dom = projected[domIdx];
+			// does not draw tic-tac-toe lines across the dominant marked runway surface.
+			for (const dom of higherMarked) {
 				const domInset: RunwayObb = {
 					...dom.obbExact,
 					halfWidth: Math.max(2, dom.obbExact.halfWidth - 0.7),
@@ -772,6 +843,14 @@ export function buildProceduralRunwayMarkings(
 					});
 				}
 			}
+
+			if (markingTier === "none") {
+				continue;
+			}
+
+			const hasPrecisionOrNpi = markingTier === "npi" || markingTier === "pir";
+			const hasEdgeStripes =
+				hasPrecisionOrNpi && r.widthFt >= EDGE_STRIPE_MIN_WIDTH_FT;
 
 			const localToEnu = (alongM: number, acrossM: number): Point2D => [
 				x1 + alongM * ux + acrossM * px,
@@ -812,12 +891,122 @@ export function buildProceduralRunwayMarkings(
 				}
 			};
 
+			const emitClippedRect = (
+				aAlong: number,
+				bAlong: number,
+				aAcross: number,
+				bAcross: number,
+				kind: RunwayMarkingPolyKind,
+				minLenM: number,
+			) => {
+				const sLo = Math.min(aAlong, bAlong);
+				const sHi = Math.max(aAlong, bAlong);
+				const qLo = Math.min(aAcross, bAcross);
+				const qHi = Math.max(aAcross, bAcross);
+				const spanLen = sHi - sLo;
+				if (spanLen < minLenM || qHi - qLo < 0.25) return;
+
+				const toRectWgs = (t0: number, t1: number): LonLat[] => {
+					const u0 = sLo + t0 * spanLen;
+					const u1 = sLo + t1 * spanLen;
+					const cornersEnu: Point2D[] = [
+						localToEnu(u0, qLo),
+						localToEnu(u1, qLo),
+						localToEnu(u1, qHi),
+						localToEnu(u0, qHi),
+					];
+					const ring = cornersEnu.map(([e, n]) => proj.toLonLat(e, n));
+					ring.push(ring[0]);
+					return ring;
+				};
+
+				if (higherOccluders.length === 0) {
+					polyFeatures.push({
+						type: "Feature",
+						geometry: { type: "Polygon", coordinates: [toRectWgs(0, 1)] },
+						properties: { kind, key: r.key },
+					});
+					return;
+				}
+
+				const toNormalizedIntervals = (q: number): [number, number][] => {
+					const seg: Segment2D = [localToEnu(sLo, q), localToEnu(sHi, q)];
+					const pieces = subtractSegmentByObbs(seg, higherOccluders, 0);
+					const out: [number, number][] = [];
+					for (const [p0, p1] of pieces) {
+						const t0 = ((p0[0] - x1) * ux + (p0[1] - y1) * uy - sLo) / spanLen;
+						const t1 = ((p1[0] - x1) * ux + (p1[1] - y1) * uy - sLo) / spanLen;
+						const lo = clamp01(Math.min(t0, t1));
+						const hi = clamp01(Math.max(t0, t1));
+						if (hi - lo > 1e-6) out.push([lo, hi]);
+					}
+					return out;
+				};
+
+				const qMid = 0.5 * (qLo + qHi);
+				const minT = minLenM / spanLen;
+				const surviving = intersectIntervalLists(
+					intersectIntervalLists(
+						toNormalizedIntervals(qLo),
+						toNormalizedIntervals(qMid),
+						minT,
+					),
+					toNormalizedIntervals(qHi),
+					minT,
+				);
+
+				for (const [t0, t1] of surviving) {
+					const u0 = sLo + t0 * spanLen;
+					const u1 = sLo + t1 * spanLen;
+					const rectEnu: Point2D[] = [
+						localToEnu(u0, qLo),
+						localToEnu(u1, qLo),
+						localToEnu(u1, qHi),
+						localToEnu(u0, qHi),
+					];
+					if (
+						higherOccluders.some(
+							(obb) => clipPolygonToObb(rectEnu, obb).length >= 3,
+						)
+					) {
+						continue;
+					}
+					polyFeatures.push({
+						type: "Feature",
+						geometry: { type: "Polygon", coordinates: [toRectWgs(t0, t1)] },
+						properties: { kind, key: r.key },
+					});
+				}
+			};
+
 			let d1 = r.end1DispFt * FT_TO_M;
 			let d2 = r.end2DispFt * FT_TO_M;
 			if (d1 + d2 >= L - 60) {
 				d1 = 0;
 				d2 = 0;
 			}
+			const usableLen = L - d1 - d2;
+
+			// Side/edge stripes run continuously along NPI/PIR runways >= 60 ft wide
+			if (hasEdgeStripes) {
+				const edgeAcross = 0.5 * W - EDGE_STRIPE_INSET_M;
+				for (const side of [-1, 1] as const) {
+					emitClippedSegment(
+						1.5,
+						side * edgeAcross,
+						L - 1.5,
+						side * edgeAcross,
+						"edge_stripe",
+						2.0,
+					);
+				}
+			}
+
+			// Precompute AC 150/5340-1M lateral geometry scaled to min(W, 150 ft)
+			const refW = Math.min(W, TDZ_REF_WIDTH_M);
+			const widthScale = refW / TDZ_REF_WIDTH_M;
+			const edgeReserve = hasEdgeStripes ? EDGE_STRIPE_INSET_M + 0.6 : 0.8;
+			const edgeLimit = 0.5 * W - edgeReserve;
 
 			const buildEnd = (
 				physAlong: number,
@@ -825,6 +1014,7 @@ export function buildProceduralRunwayMarkings(
 				dispM: number,
 			): number => {
 				const isDisplaced = dispM >= 15;
+				const thrBase = physAlong + dir * (isDisplaced ? dispM : 0);
 				const thrAlong = physAlong + dir * (isDisplaced ? dispM : 2.5);
 				const barHalfSpan = (isDisplaced ? 0.46 : 0.43) * W;
 
@@ -837,31 +1027,95 @@ export function buildProceduralRunwayMarkings(
 					1.0,
 				);
 
-				const keyStart = isDisplaced ? dispM + 9 : 9;
-				const keyLen = Math.min(39, Math.max(18, (L - d1 - d2) * 0.1));
-				const keyEnd = keyStart + keyLen;
-				let fracOffsets: readonly number[];
-				if (r.widthFt >= 175) {
-					fracOffsets = [0.1, 0.21, 0.32, 0.43];
-				} else if (r.widthFt >= 120) {
-					fracOffsets = [0.13, 0.27, 0.41];
-				} else if (r.widthFt >= 70) {
-					fracOffsets = [0.16, 0.36];
-				} else {
-					fracOffsets = [0.24];
-				}
+				let clearDist = isDisplaced ? dispM + 4 : 6;
 
-				for (const f of fracOffsets) {
-					for (const side of [-1, 1] as const) {
-						const across = side * f * W;
-						emitClippedSegment(
-							physAlong + dir * keyStart,
-							across,
-							physAlong + dir * keyEnd,
-							across,
-							"piano_key",
-							1.5,
-						);
+				if (hasPrecisionOrNpi) {
+					const keyStart = isDisplaced ? dispM + 9 : 9;
+					const keyLen = Math.min(39, Math.max(18, usableLen * 0.1));
+					const keyEnd = keyStart + keyLen;
+					let fracOffsets: readonly number[];
+					if (r.widthFt >= 175) {
+						fracOffsets = [0.1, 0.21, 0.32, 0.43];
+					} else if (r.widthFt >= 120) {
+						fracOffsets = [0.13, 0.27, 0.41];
+					} else if (r.widthFt >= 70) {
+						fracOffsets = [0.16, 0.36];
+					} else {
+						fracOffsets = [0.24];
+					}
+
+					for (const f of fracOffsets) {
+						for (const side of [-1, 1] as const) {
+							const across = side * f * W;
+							emitClippedSegment(
+								physAlong + dir * keyStart,
+								across,
+								physAlong + dir * keyEnd,
+								across,
+								"piano_key",
+								1.5,
+							);
+						}
+					}
+					clearDist = keyEnd;
+
+					// Aiming points: 1,020 ft from landing threshold, 150 ft long (usable >= 4,200 ft)
+					if (usableLen >= AIMING_POINT_MIN_LEN_M) {
+						const apInner = 0.24 * refW;
+						const apOuter = Math.min(0.44 * refW, edgeLimit);
+						if (apOuter - apInner >= 1.0) {
+							const apStart = thrBase + dir * AIMING_POINT_START_M;
+							const apEnd =
+								thrBase + dir * (AIMING_POINT_START_M + AIMING_POINT_LEN_M);
+							for (const side of [-1, 1] as const) {
+								emitClippedRect(
+									apStart,
+									apEnd,
+									side * apInner,
+									side * apOuter,
+									"aiming_point",
+									4.0,
+								);
+							}
+						}
+					}
+
+					// Touchdown zone bars: PIR runways >= 4,000 ft usable, omitted past 0.45 * usableLen
+					if (markingTier === "pir" && usableLen >= TDZ_MIN_LEN_M) {
+						const maxTdzEndM = 0.45 * usableLen;
+						const tdzInner = 36 * FT_TO_M * widthScale;
+						const rawBarW = 6 * FT_TO_M * widthScale;
+						const rawGap = 5 * FT_TO_M * widthScale;
+						const availW = edgeLimit - tdzInner;
+						const maxGroupW = 3 * rawBarW + 2 * rawGap;
+						const groupFit = availW > 0 ? Math.min(1, availW / maxGroupW) : 0;
+						const barW = rawBarW * groupFit;
+						const barGap = rawGap * groupFit;
+
+						if (barW >= 0.3) {
+							for (const slot of TDZ_SLOTS) {
+								const slotStartM = slot.distFt * FT_TO_M;
+								const slotEndM = slotStartM + TDZ_BAR_LEN_M;
+								if (slotEndM > maxTdzEndM) continue;
+
+								const tStart = thrBase + dir * slotStartM;
+								const tEnd = thrBase + dir * slotEndM;
+								for (let k = 0; k < slot.barsPerSide; k++) {
+									const qInner = tdzInner + k * (barW + barGap);
+									const qOuter = qInner + barW;
+									for (const side of [-1, 1] as const) {
+										emitClippedRect(
+											tStart,
+											tEnd,
+											side * qInner,
+											side * qOuter,
+											"tdz_bar",
+											2.0,
+										);
+									}
+								}
+							}
+						}
 					}
 				}
 
@@ -917,7 +1171,7 @@ export function buildProceduralRunwayMarkings(
 					}
 				}
 
-				return keyEnd;
+				return clearDist;
 			};
 
 			const clear1 = buildEnd(0, 1, d1);

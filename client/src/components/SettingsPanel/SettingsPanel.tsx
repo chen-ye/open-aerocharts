@@ -220,6 +220,13 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
 													IFR Low Enroute
 												</Select.Item>
 											</Select.Group>
+											<Select.Separator />
+											<Select.Group>
+												<Select.Label>Aerial</Select.Label>
+												<Select.Item value="esri-world-imagery">
+													Esri World Imagery
+												</Select.Item>
+											</Select.Group>
 										</Select.Content>
 									</Select.Root>
 								</Flex>

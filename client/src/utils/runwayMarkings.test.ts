@@ -6,6 +6,7 @@ import {
 	buildClippedTaxiwayLabels,
 	buildHoldShortMarkings,
 	buildProceduralRunwayMarkings,
+	classifyRunwayMarkingTier,
 	clipPolygonToObb,
 	compareRunwayPrecedence,
 	computeSurfaceMarkingsMemoKey,
@@ -136,6 +137,7 @@ test("compareRunwayPrecedence enforces FAA AC 150/5340-1M §2.1.4 ranking (PIR >
 		end1IlsType: "",
 		end2IlsType: "",
 		markingType: "BSC",
+		surfaceType: "H",
 		widthFt: 150,
 		lengthFt: 8000,
 	};
@@ -769,5 +771,389 @@ test("buildHoldShortMarkings excludes segments and casings passing through a pol
 			!(Math.abs(cx) < 3.0 && Math.abs(cy) < 5.0),
 			`Casing centroid (${cx.toFixed(2)}, ${cy.toFixed(2)}) inside hole`,
 		);
+	}
+});
+
+function makeEwRunway(
+	overrides: Record<string, unknown>,
+	lengthFt = 10000,
+	disp1Ft = 0,
+	disp2Ft = 0,
+): RawMvtFeatureLike {
+	const proj = createEnuProjection(-122.0, 37.5);
+	const halfM = 0.5 * lengthFt * 0.3048;
+	const [e1Lon, e1Lat] = proj.toLonLat(-halfM, 0);
+	const [e2Lon, e2Lat] = proj.toLonLat(halfM, 0);
+	return {
+		properties: {
+			airport_id: "KGATE",
+			runway_id: "09/27",
+			length: lengthFt,
+			width: 150,
+			end1_lon: e1Lon,
+			end1_lat: e1Lat,
+			end2_lon: e2Lon,
+			end2_lat: e2Lat,
+			end1_label: "09",
+			end2_label: "27",
+			end1_displaced_thr_ft: disp1Ft,
+			end2_displaced_thr_ft: disp2Ft,
+			surface_type: "H",
+			...overrides,
+		},
+	};
+}
+
+test("buildProceduralRunwayMarkings gates painted markings on surface_type and marking_type per FAA AC 150/5340-1M", () => {
+	// NONE / water / unpaved / BUOY emit zero painted markings
+	const unmarkedCases: RawMvtFeatureLike[] = [
+		makeEwRunway({ marking_type: "NONE", surface_type: "H" }),
+		makeEwRunway({
+			marking_type: "NONE",
+			surface_type: "H",
+			end1_has_ils: true,
+			end1_ils_type: "ILS/DME",
+		}),
+		makeEwRunway({ marking_type: "PIR", surface_type: "W" }),
+		makeEwRunway({ marking_type: "NPI", surface_type: "S" }),
+		makeEwRunway({ marking_type: "BSC", surface_type: "5" }),
+		makeEwRunway({ marking_type: "BUOY", surface_type: "H" }),
+	];
+	for (const feat of unmarkedCases) {
+		const res = buildProceduralRunwayMarkings([feat]);
+		assert.equal(res.lines.features.length, 0, JSON.stringify(feat.properties));
+		assert.equal(
+			res.polygons.features.length,
+			0,
+			JSON.stringify(feat.properties),
+		);
+		assert.equal(classifyRunwayMarkingTier(res.dedupedRunways[0]), "none");
+	}
+
+	// BSC / STOL / visual ("") without ILS: centerline + threshold bar (+ displaced arrows),
+	// NO piano keys, aiming points, TDZ bars, or edge stripes
+	for (const mk of ["BSC", "STOL", ""]) {
+		const res = buildProceduralRunwayMarkings([
+			makeEwRunway({ marking_type: mk, surface_type: "H" }, 6000, 400, 0),
+		]);
+		const lineKinds = new Set(res.lines.features.map((f) => f.properties.kind));
+		const polyKinds = new Set(
+			res.polygons.features.map((f) => f.properties.kind),
+		);
+		assert.ok(lineKinds.has("centerline"), `mk=${mk} missing centerline`);
+		assert.ok(lineKinds.has("thr_bar_end"), `mk=${mk} missing thr_bar_end`);
+		assert.ok(
+			lineKinds.has("thr_bar_displaced"),
+			`mk=${mk} missing thr_bar_displaced`,
+		);
+		assert.ok(
+			polyKinds.has("displaced_arrowhead"),
+			`mk=${mk} missing displaced_arrowhead`,
+		);
+		assert.ok(!lineKinds.has("piano_key"), `mk=${mk} must not have piano keys`);
+		assert.ok(
+			!lineKinds.has("edge_stripe"),
+			`mk=${mk} must not have edge stripes`,
+		);
+		assert.ok(
+			!polyKinds.has("aiming_point"),
+			`mk=${mk} must not have aiming points`,
+		);
+		assert.ok(!polyKinds.has("tdz_bar"), `mk=${mk} must not have TDZ bars`);
+	}
+
+	// NPI short (KPAO 13/31: 2,441 ft x 70 ft): piano keys + edge stripes, NO aiming points or TDZ
+	const npiShort = buildProceduralRunwayMarkings([
+		makeEwRunway({ marking_type: "NPI", width: 70 }, 2441),
+	]);
+	const npiShortLineKinds = new Set(
+		npiShort.lines.features.map((f) => f.properties.kind),
+	);
+	const npiShortPolyKinds = new Set(
+		npiShort.polygons.features.map((f) => f.properties.kind),
+	);
+	assert.ok(npiShortLineKinds.has("piano_key"));
+	assert.ok(npiShortLineKinds.has("edge_stripe"));
+	assert.ok(!npiShortPolyKinds.has("aiming_point"));
+	assert.ok(!npiShortPolyKinds.has("tdz_bar"));
+
+	// NPI narrow (< 60 ft) & long (>= 4,200 ft): aiming points, NO edge stripes, NO TDZ
+	const npiNarrow = buildProceduralRunwayMarkings([
+		makeEwRunway({ marking_type: "NPI", width: 50 }, 5000),
+	]);
+	const npiNarrowLineKinds = new Set(
+		npiNarrow.lines.features.map((f) => f.properties.kind),
+	);
+	const npiNarrowPolyKinds = new Set(
+		npiNarrow.polygons.features.map((f) => f.properties.kind),
+	);
+	assert.ok(!npiNarrowLineKinds.has("edge_stripe"));
+	assert.equal(
+		npiNarrow.polygons.features.filter(
+			(f) => f.properties.kind === "aiming_point",
+		).length,
+		4,
+	);
+	assert.ok(!npiNarrowPolyKinds.has("tdz_bar"));
+
+	// Visual ("") promoted to NPI via LOC, and to PIR via ILS/DME
+	const locPromoted = buildProceduralRunwayMarkings([
+		makeEwRunway(
+			{ marking_type: "", end1_has_ils: true, end1_ils_type: "LOC" },
+			6000,
+		),
+	]);
+	assert.equal(classifyRunwayMarkingTier(locPromoted.dedupedRunways[0]), "npi");
+	assert.ok(
+		locPromoted.polygons.features.some(
+			(f) => f.properties.kind === "aiming_point",
+		),
+	);
+	assert.ok(
+		!locPromoted.polygons.features.some((f) => f.properties.kind === "tdz_bar"),
+	);
+
+	const ilsPromoted = buildProceduralRunwayMarkings([
+		makeEwRunway(
+			{ marking_type: "", end1_has_ils: true, end1_ils_type: "ILS/DME" },
+			10000,
+		),
+	]);
+	assert.equal(classifyRunwayMarkingTier(ilsPromoted.dedupedRunways[0]), "pir");
+	assert.ok(
+		ilsPromoted.polygons.features.some((f) => f.properties.kind === "tdz_bar"),
+	);
+});
+
+test("buildProceduralRunwayMarkings places aiming points, TDZ bars (skipping 1,000 ft slot), edge stripes, and displaced offsets accurately", () => {
+	const proj = createEnuProjection(-122.0, 37.5);
+	const lenFt = 10000;
+	const disp1Ft = 300;
+	const res = buildProceduralRunwayMarkings([
+		makeEwRunway(
+			{ marking_type: "PIR", surface_type: "1", width: 200 },
+			lenFt,
+			disp1Ft,
+			0,
+		),
+	]);
+
+	// Edge stripes: 2 continuous lines inset 1.5 m from +-100 ft (+-30.48 m => +-28.98 m)
+	const edgeStripes = res.lines.features.filter(
+		(f) => f.properties.kind === "edge_stripe",
+	);
+	assert.equal(edgeStripes.length, 2);
+	for (const es of edgeStripes) {
+		const [, y] = proj.toEnu(
+			es.geometry.coordinates[0][0],
+			es.geometry.coordinates[0][1],
+		);
+		assert.ok(
+			Math.abs(Math.abs(y) - (100 * 0.3048 - 1.5)) < 0.05,
+			`Expected edge stripe at +-28.98 m, got y=${y}`,
+		);
+	}
+
+	// Aiming points: 2 per end = 4 total; 150 ft long, 30 ft wide, starting at 1,020 ft from landing threshold
+	const aimingPts = res.polygons.features.filter(
+		(f) => f.properties.kind === "aiming_point",
+	);
+	assert.equal(aimingPts.length, 4);
+	const halfLenFt = 0.5 * lenFt;
+	const apEnd1 = aimingPts
+		.map((f) => {
+			const pts = f.geometry.coordinates[0]
+				.slice(0, -1)
+				.map(([lon, lat]) => proj.toEnu(lon, lat));
+			const xs = pts.map(([x]) => x / 0.3048 + halfLenFt);
+			const ys = pts.map(([, y]) => y / 0.3048);
+			return {
+				minX: Math.min(...xs),
+				maxX: Math.max(...xs),
+				minY: Math.min(...ys),
+				maxY: Math.max(...ys),
+			};
+		})
+		.filter((b) => b.minX < 2500);
+	assert.equal(apEnd1.length, 2);
+	for (const b of apEnd1) {
+		assert.ok(
+			Math.abs(b.minX - (disp1Ft + 1020)) < 1,
+			`Expected AP start at ${disp1Ft + 1020} ft, got ${b.minX}`,
+		);
+		assert.ok(
+			Math.abs(b.maxX - b.minX - 150) < 1,
+			`Expected AP length 150 ft, got ${b.maxX - b.minX}`,
+		);
+		assert.ok(
+			Math.abs(b.maxY - b.minY - 30) < 1,
+			`Expected AP width 30 ft, got ${b.maxY - b.minY}`,
+		);
+	}
+
+	// TDZ bars: 2 ends * (3 + 2 + 2 + 1 + 1) bars/side * 2 sides = 36 bars total
+	// Slots at 500, 1500, 2000, 2500, 3000 ft (1,000 ft aiming-point slot skipped!)
+	const tdzBars = res.polygons.features.filter(
+		(f) => f.properties.kind === "tdz_bar",
+	);
+	assert.equal(tdzBars.length, 36);
+	const end1TdzStartsFt = tdzBars
+		.map((f) => {
+			const xs = f.geometry.coordinates[0]
+				.slice(0, -1)
+				.map(([lon, lat]) => proj.toEnu(lon, lat)[0] / 0.3048 + halfLenFt);
+			return Math.round(Math.min(...xs) - disp1Ft);
+		})
+		.filter((d) => d < 3500);
+	const countsBySlot = new Map<number, number>();
+	for (const d of end1TdzStartsFt) {
+		countsBySlot.set(d, (countsBySlot.get(d) ?? 0) + 1);
+	}
+	assert.equal(countsBySlot.get(1000) ?? 0, 0, "1,000 ft slot must be skipped");
+	assert.equal(countsBySlot.get(500), 6, "500 ft slot: 3 bars/side");
+	assert.equal(countsBySlot.get(1500), 4, "1,500 ft slot: 2 bars/side");
+	assert.equal(countsBySlot.get(2000), 4, "2,000 ft slot: 2 bars/side");
+	assert.equal(countsBySlot.get(2500), 2, "2,500 ft slot: 1 bar/side");
+	assert.equal(countsBySlot.get(3000), 2, "3,000 ft slot: 1 bar/side");
+
+	// Medium PIR runway (5,000 ft usable): 0.45 * 5000 = 2,250 ft -> 500/1500/2000 only (2 * 2 * 7 = 28)
+	const med = buildProceduralRunwayMarkings([
+		makeEwRunway({ marking_type: "PIR" }, 5000),
+	]);
+	assert.equal(
+		med.polygons.features.filter((f) => f.properties.kind === "tdz_bar").length,
+		28,
+	);
+
+	// 4,100 ft PIR runway: TDZ >= 4,000 ft (500 + 1500 => 20 bars), NO aiming point (< 4,200 ft)
+	const shortPir = buildProceduralRunwayMarkings([
+		makeEwRunway({ marking_type: "PIR" }, 4100),
+	]);
+	assert.equal(
+		shortPir.polygons.features.filter((f) => f.properties.kind === "tdz_bar")
+			.length,
+		20,
+	);
+	assert.equal(
+		shortPir.polygons.features.filter(
+			(f) => f.properties.kind === "aiming_point",
+		).length,
+		0,
+	);
+
+	// 3,800 ft PIR runway: omits both TDZ and aiming points
+	const veryShortPir = buildProceduralRunwayMarkings([
+		makeEwRunway({ marking_type: "PIR" }, 3800),
+	]);
+	assert.equal(
+		veryShortPir.polygons.features.filter(
+			(f) => f.properties.kind === "tdz_bar",
+		).length,
+		0,
+	);
+	assert.equal(
+		veryShortPir.polygons.features.filter(
+			(f) => f.properties.kind === "aiming_point",
+		).length,
+		0,
+	);
+});
+
+test("buildProceduralRunwayMarkings clips KSFO 19L 3,000 ft TDZ bar and edge stripes outside dominant 10L/28R", () => {
+	const r10L28R: RawMvtFeatureLike = {
+		properties: {
+			airport_id: "KSFO",
+			runway_id: "10L/28R",
+			length: 11870,
+			width: 200,
+			end1_lon: -122.3933919,
+			end1_lat: 37.6287387,
+			end2_lon: -122.3571411,
+			end2_lat: 37.6135336,
+			end1_label: "10L",
+			end2_label: "28R",
+			end2_displaced_thr_ft: 300,
+			end2_has_ils: true,
+			end2_ils_type: "ILS/DME",
+			marking_type: "PIR",
+			surface_type: "1",
+		},
+	};
+	const r01R19L: RawMvtFeatureLike = {
+		properties: {
+			airport_id: "KSFO",
+			runway_id: "01R/19L",
+			length: 8650,
+			width: 200,
+			end1_lon: -122.3810407,
+			end1_lat: 37.6063299,
+			end2_lon: -122.3671108,
+			end2_lat: 37.6273422,
+			end1_label: "01R",
+			end2_label: "19L",
+			end1_displaced_thr_ft: 560,
+			end2_has_ils: true,
+			end2_ils_type: "ILS/DME",
+			marking_type: "PIR",
+			surface_type: "1",
+		},
+	};
+
+	const res = buildProceduralRunwayMarkings([r01R19L, r10L28R]);
+	const proj = createEnuProjection(-122.3752, 37.6188);
+	const [dx1, dy1] = proj.toEnu(-122.3933919, 37.6287387);
+	const [dx2, dy2] = proj.toEnu(-122.3571411, 37.6135336);
+	const domLen = Math.hypot(dx2 - dx1, dy2 - dy1);
+	const domObb: RunwayObb = {
+		originX: dx1,
+		originY: dy1,
+		ux: (dx2 - dx1) / domLen,
+		uy: (dy2 - dy1) / domLen,
+		px: -(dy2 - dy1) / domLen,
+		py: (dx2 - dx1) / domLen,
+		minAlong: 0,
+		maxAlong: domLen,
+		halfWidth: 100 * 0.3048,
+	};
+
+	// 19L's 3,000 ft TDZ bar sits at 3,000..3,075 ft inside 10L/28R (3,001..3,201 ft) and must be clipped out
+	const infTdz = res.polygons.features.filter(
+		(f) =>
+			f.properties.key === "KSFO:01R/19L" && f.properties.kind === "tdz_bar",
+	);
+	assert.ok(infTdz.length > 0 && infTdz.length < 36, `got ${infTdz.length}`);
+	for (const poly of infTdz) {
+		const ring = poly.geometry.coordinates[0]
+			.slice(0, -1)
+			.map(([lon, lat]) => proj.toEnu(lon, lat));
+		assert.equal(clipPolygonToObb(ring, domObb).length, 0);
+	}
+
+	const infAiming = res.polygons.features.filter(
+		(f) =>
+			f.properties.key === "KSFO:01R/19L" &&
+			f.properties.kind === "aiming_point",
+	);
+	assert.equal(infAiming.length, 4);
+	for (const poly of infAiming) {
+		const ring = poly.geometry.coordinates[0]
+			.slice(0, -1)
+			.map(([lon, lat]) => proj.toEnu(lon, lat));
+		assert.equal(clipPolygonToObb(ring, domObb).length, 0);
+	}
+
+	// Each of 01R/19L's 2 edge stripes must split around 10L/28R => 4 exterior segments
+	const infEdges = res.lines.features.filter(
+		(f) =>
+			f.properties.key === "KSFO:01R/19L" &&
+			f.properties.kind === "edge_stripe",
+	);
+	assert.equal(infEdges.length, 4);
+	for (const ln of infEdges) {
+		const [c0, c1] = ln.geometry.coordinates;
+		const p0 = proj.toEnu(c0[0], c0[1]);
+		const p1 = proj.toEnu(c1[0], c1[1]);
+		const reclip = subtractSegmentByObb([p0, p1], domObb);
+		assert.equal(reclip.length, 1);
 	}
 });

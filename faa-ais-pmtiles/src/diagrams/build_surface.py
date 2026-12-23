@@ -375,6 +375,39 @@ def _load_geojson_features(path: str) -> list[dict[str, Any]]:
     return data.get("features") or []
 
 
+def _load_dtpp_surface_overrides(
+    path: str,
+    alias_to_canonical: dict[str, str],
+) -> dict[str, dict[str, Any]]:
+    """Load per-airport DTPP pavement overrides from JSON.
+
+    Expected schema:
+        {
+            "force_osm_pavement": {
+                "<AIRPORT_ID>": { "reason": "...", "added": "YYYY-MM-DD" }
+            }
+        }
+    """
+    if not path or not os.path.exists(path):
+        return {}
+    with open(path, encoding="utf-8") as f:
+        data = json.load(f)
+    raw_map = data.get("force_osm_pavement") or {}
+    if not isinstance(raw_map, dict):
+        raise ValueError(f"Expected 'force_osm_pavement' object in {path}")
+    overrides: dict[str, dict[str, Any]] = {}
+    for raw_id, meta in raw_map.items():
+        key = str(raw_id or "").strip().upper()
+        if not key:
+            continue
+        entry = meta if isinstance(meta, dict) else {"reason": str(meta)}
+        overrides[key] = entry
+        cid = resolve_canonical_airport_id(key, key, key, alias_to_canonical)
+        if cid:
+            overrides[cid] = entry
+    return overrides
+
+
 def _load_runways_geojsonl_or_fgb(
     runways_geojsonl_path: str,
     runways_fgb_path: str,
@@ -1228,12 +1261,19 @@ def build_all_surface_layers(
     dof_path: str = "data/dof_raw.geojson",
     dtpp_hotspots_path: str = "data/dtpp_hotspots_raw.geojson",
     dtpp_pavement_path: str = "data/dtpp_pavement_raw.geojson",
+    dtpp_overrides_path: str = "src/dtpp/surface_overrides.json",
     osm_polygons_path: str = "data/osm_aeroways_polygons_raw.geojson",
     osm_lines_path: str = "data/osm_aeroways_lines_raw.geojson",
     osm_points_path: str = "data/osm_aeroways_points_raw.geojson",
     diagrams_dir: str = "data/diagrams",
 ) -> dict[str, int]:
-    """Synthesize all airport surface layers and write .geojsonl files into diagrams_dir."""
+    """Synthesize all airport surface layers and write .geojsonl files into diagrams_dir.
+
+    `dtpp_overrides_path` points to an optional JSON config with schema:
+        { "force_osm_pavement": { "<AIRPORT_ID>": { "reason": "...", "added": "YYYY-MM-DD" } } }
+    Airports listed under `force_osm_pavement` skip DTPP pavement ingestion and fall back to OSM
+    without affecting FAA `AM_*` layers or `dtpp_hotspots_path`.
+    """
     t0 = time.perf_counter()
     os.makedirs(diagrams_dir, exist_ok=True)
 
@@ -1825,6 +1865,8 @@ def build_all_surface_layers(
             osm_stopways_aeqd_by_apt[cid] = stp_polys
         stopway_features.extend(stp_fts)
 
+    force_osm_pavement = _load_dtpp_surface_overrides(dtpp_overrides_path, alias_to_canonical)
+    logged_dtpp_overrides: set[str] = set()
     dtpp_pavement_by_airport: dict[str, BaseGeometry] = {}
     dtpp_buf_45_by_airport: dict[str, BaseGeometry] = {}
     dtpp_raw_by_apt: dict[str, list[BaseGeometry]] = defaultdict(list)
@@ -1838,6 +1880,14 @@ def build_all_surface_layers(
         raw = ft.get("properties") or {}
         cid = resolve_canonical_airport_id(raw.get("ICAO_ID"), raw.get("FAA_ID"), raw.get("airport_id"), alias_to_canonical)
         if not cid or cid in faa_apron_airports or cid in faa_twy_airports:
+            continue
+        if cid in force_osm_pavement:
+            if cid not in logged_dtpp_overrides:
+                reason = str(force_osm_pavement[cid].get("reason") or "unspecified").strip()
+                added = str(force_osm_pavement[cid].get("added") or "").strip()
+                suffix = f", added {added}" if added else ""
+                print(f"  [DTPP override] {cid}: skipping DTPP pavement -> OSM fallback ({reason}{suffix})", flush=True)
+                logged_dtpp_overrides.add(cid)
             continue
         dtpp_raw_by_apt[cid].append(poly)
 
