@@ -217,6 +217,77 @@ class TestDtppReport(unittest.TestCase):
         for i in range(30):
             self.assertIn(f"`K{i:03d}`", md)
 
+    def test_generate_report_markdown_embeds_per_airport_error_images(self) -> None:
+        georef = {
+            "KBAD": {
+                "cycle": "2612",
+                "verified": False,
+                "reject_reason": "low_runway_iou",
+                "runway_iou": 0.55,
+                "median_edge_err_m": 4.2,
+            },
+            "KSHF": {
+                "cycle": "2612",
+                "verified": True,
+                "reject_reason": None,
+                "runway_iou": 0.92,
+                "median_edge_err_m": 0.8,
+            },
+            "KPAR": {
+                "cycle": "2612",
+                "verified": True,
+                "reject_reason": None,
+                "runway_iou": 0.93,
+                "median_edge_err_m": 0.7,
+            },
+        }
+        audit_metrics = {
+            "KSHF": {
+                "frac2": 0.50,
+                "out2_m": 1000.0,
+                "tx_f2_gain": 0.25,
+                "apron_cov_delta": 0.05,
+                "best_shift_dx_m": -9,
+                "best_shift_dy_m": 12,
+            },
+            "KPAR": {
+                "frac2": 0.55,
+                "out2_m": 900.0,
+                "tx_f2_gain": 0.22,
+                "apron_cov_delta": -0.01,
+                "best_shift_dx_m": 6,
+                "best_shift_dy_m": -3,
+            },
+        }
+        err_imgs = {
+            "KBAD": "errors/KBAD.png",
+            "KSHF": "errors/KSHF.png",
+            "KPAR": "errors/KPAR.png",
+        }
+        md = generate_report_markdown(
+            manifest={"cycle": "2612", "afd_token": "29oct2026", "selected_count": 3},
+            georef=georef,
+            pavement_counts=(2, 2),
+            hotspot_counts=(0, 0),
+            error_image_rel_paths=err_imgs,
+            audit_metrics=audit_metrics,
+        )
+        self.assertIn("[png](errors/KBAD.png)", md)
+        self.assertIn("[png](errors/KSHF.png)", md)
+        self.assertIn("[png](errors/KPAR.png)", md)
+        self.assertIn("<details><summary>Show all 1 images</summary>", md)
+        self.assertIn("![KBAD](errors/KBAD.png)", md)
+        self.assertIn("![KSHF](errors/KSHF.png)", md)
+        self.assertIn("![KPAR](errors/KPAR.png)", md)
+        # Ensure each gallery sits inside its matching bucket section.
+        georef_pos = md.index("### `georef_bug`")
+        shifts_pos = md.index("### `joint_rigid_shift`")
+        par_pos = md.index("### `parallel_taxiway_offset`")
+        miss_pos = md.index("### `missing_in_dtpp`")
+        self.assertTrue(georef_pos < md.index("![KBAD](errors/KBAD.png)") < shifts_pos)
+        self.assertTrue(shifts_pos < md.index("![KSHF](errors/KSHF.png)") < par_pos)
+        self.assertTrue(par_pos < md.index("![KPAR](errors/KPAR.png)") < miss_pos)
+
 
 if __name__ == "__main__":
     unittest.main()

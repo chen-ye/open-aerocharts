@@ -55,6 +55,15 @@ DEFECT_BUCKETS = (
     "edge_width_or_minor",
     "military_no_pavement",
 )
+ERROR_PANEL_W = 640
+ERROR_PANEL_H = 480
+ERROR_LEGEND_H = 22
+ERROR_IMAGES_SUBDIR = "errors"
+ERROR_IMAGE_BUCKETS: tuple[str, ...] = (
+    "georef_bug",
+    "joint_rigid_shift",
+    "parallel_taxiway_offset",
+)
 _XMP_CREATE_DATE_RE = re.compile(rb'xmp:CreateDate>([^<]+)<|xmp:CreateDate="([^"]+)"')
 _SHIFT_GRID_RANGE = range(-30, 31, 3)
 
@@ -556,51 +565,70 @@ def _render_panel(
     ref: AirportRef | None,
     panel_w: int = 440,
     panel_h: int = 340,
+    *,
+    osm_tx_aeqd: BaseGeometry | None = None,
+    metrics: dict[str, Any] | None = None,
+    tight_runway_framing: bool = False,
+    include_pavement_in_bounds: bool = False,
 ) -> Image.Image:
-    """Render a single diagnostic panel: gray pavement, orange PDF black fills, cyan truth runways."""
+    """Render a diagnostic panel: gray pavement, orange PDF black fills, cyan truth runways, optional lime OSM taxiways."""
     img = Image.new("RGB", (panel_w, panel_h), (245, 246, 248))
     draw = ImageDraw.Draw(img)
 
-    header_h = 34
+    header_h = 30 if metrics is not None else 34
     draw.rectangle([0, 0, panel_w, header_h], fill=(32, 36, 42))
     iou_s = _fmt_opt(rec.get("runway_iou"), ".3f")
-    err_s = _fmt_opt(rec.get("median_edge_err_m"), ".2f")
-    title = f"{airport_id} [{role_label}]  IoU={iou_s}  err={err_s}m"
-    draw.text((8, 10), title[:62], fill=(240, 242, 245))
+    err_s = _fmt_opt(rec.get("median_edge_err_m"), ".1f" if metrics is not None else ".2f")
+    if metrics is not None:
+        f2_s = _fmt_opt(metrics.get("frac2"), ".2f")
+        sh_s = _fmt_shift(metrics)
+        if not rec.get("verified"):
+            reason = str(rec.get("reject_reason") or "reject")
+            title = f"{airport_id} [{reason}] IoU={iou_s} err={err_s}m"
+        elif sh_s != "—":
+            title = f"{airport_id} IoU={iou_s} err={err_s}m f2={f2_s} sh={sh_s}"
+        else:
+            title = f"{airport_id} IoU={iou_s} err={err_s}m f2={f2_s}"
+        draw.text((7, 9), title[:68], fill=(240, 242, 245))
+    else:
+        title = f"{airport_id} [{role_label}]  IoU={iou_s}  err={err_s}m"
+        draw.text((8, 10), title[:62], fill=(240, 242, 245))
 
     m_pdf_to_aeqd = rec.get("affine_pdf_to_aeqd")
-    if not pdf_path.exists() or not m_pdf_to_aeqd or len(m_pdf_to_aeqd) != 6:
-        draw.text((16, panel_h // 2), "PDF or affine unavailable", fill=(140, 40, 40))
+    if ref is None and (not pdf_path.exists() or not m_pdf_to_aeqd or len(m_pdf_to_aeqd) != 6):
+        msg = "No runway reference" if rec.get("reject_reason") == "no_runway_reference" else "PDF or affine unavailable"
+        draw.text((16, panel_h // 2), msg, fill=(140, 40, 40))
         return img
-
-    m = tuple(float(v) for v in m_pdf_to_aeqd)
-    pv = extract_page_vectors(pdf_path)
-    inset_boxes = [tuple(b) for b in (rec.get("inset_boxes_pt") or [])]
 
     pavement_aeqd: list[list[tuple[float, float]]] = []
     black_aeqd: list[list[tuple[float, float]]] = []
-    xs: list[float] = []
-    ys: list[float] = []
-
-    for fp in pv.fills:
-        is_gray = _rgb_dist(fp.color, RGB_PAVEMENT_GRAY) < 0.04
-        is_black = _rgb_dist(fp.color, RGB_BLACK) < 0.08
-        if not (is_gray or is_black):
-            continue
-        for poly in _iter_polys(fp.geom):
-            cx, cy = poly.centroid.x, poly.centroid.y
-            if inset_boxes and _point_in_any_box(cx, cy, inset_boxes):
+    rwy_xs: list[float] = []
+    rwy_ys: list[float] = []
+    blk_xs: list[float] = []
+    blk_ys: list[float] = []
+    if pdf_path.exists() and m_pdf_to_aeqd and len(m_pdf_to_aeqd) == 6:
+        m = tuple(float(v) for v in m_pdf_to_aeqd)
+        pv = extract_page_vectors(pdf_path)
+        inset_boxes = [tuple(b) for b in (rec.get("inset_boxes_pt") or [])]
+        for fp in pv.fills:
+            is_gray = _rgb_dist(fp.color, RGB_PAVEMENT_GRAY) < 0.04
+            is_black = _rgb_dist(fp.color, RGB_BLACK) < 0.08
+            if not (is_gray or is_black):
                 continue
-            pts = [apply_affine_pt(m, x, y) for x, y in poly.exterior.coords]
-            if len(pts) < 3:
-                continue
-            if is_gray:
-                pavement_aeqd.append(pts)
-            else:
-                black_aeqd.append(pts)
-                for px, py in pts:
-                    xs.append(px)
-                    ys.append(py)
+            for poly in _iter_polys(fp.geom):
+                cx, cy = poly.centroid.x, poly.centroid.y
+                if inset_boxes and _point_in_any_box(cx, cy, inset_boxes):
+                    continue
+                pts = [apply_affine_pt(m, x, y) for x, y in poly.exterior.coords]
+                if len(pts) < 3:
+                    continue
+                if is_gray:
+                    pavement_aeqd.append(pts)
+                else:
+                    black_aeqd.append(pts)
+                    for px, py in pts:
+                        blk_xs.append(px)
+                        blk_ys.append(py)
 
     truth_aeqd: list[list[tuple[float, float]]] = []
     if ref is not None:
@@ -610,50 +638,295 @@ def _render_panel(
                 if len(pts) >= 3:
                     truth_aeqd.append(pts)
                     for px, py in pts:
-                        xs.append(px)
-                        ys.append(py)
+                        rwy_xs.append(px)
+                        rwy_ys.append(py)
 
-    if not xs or not ys:
-        draw.text((16, panel_h // 2), "No runway geometry to plot", fill=(140, 40, 40))
-        return img
+    tx_lines_aeqd: list[list[tuple[float, float]]] = []
+    if osm_tx_aeqd is not None and not osm_tx_aeqd.is_empty:
+        for ln in _iter_lines(osm_tx_aeqd):
+            coords = [(float(x), float(y)) for x, y in ln.coords]
+            if len(coords) >= 2:
+                tx_lines_aeqd.append(coords)
 
-    min_x, max_x = min(xs), max(xs)
-    min_y, max_y = min(ys), max(ys)
+    if tight_runway_framing and ref is not None and rwy_xs and rwy_ys:
+        rx0, rx1 = min(rwy_xs), max(rwy_xs)
+        ry0, ry1 = min(rwy_ys), max(rwy_ys)
+        rspan_x = max(rx1 - rx0, 100.0)
+        rspan_y = max(ry1 - ry0, 100.0)
+        rspan = max(rspan_x, rspan_y)
+        pad_x = max(rspan_x * 0.12, 60.0)
+        pad_y = max(rspan_y * 0.12, 60.0)
+        min_x, max_x = rx0 - pad_x, rx1 + pad_x
+        min_y, max_y = ry0 - pad_y, ry1 + pad_y
+
+        if include_pavement_in_bounds:
+            # Allow modest expansion for nearby DTPP pavement / OSM taxiways without letting margin icons zoom out.
+            env_pad = max(rspan * 0.35, 350.0)
+            env_x0, env_x1 = rx0 - env_pad, rx1 + env_pad
+            env_y0, env_y1 = ry0 - env_pad, ry1 + env_pad
+            for pts in pavement_aeqd:
+                for px, py in pts:
+                    if env_x0 <= px <= env_x1 and env_y0 <= py <= env_y1:
+                        if px < min_x:
+                            min_x = px
+                        elif px > max_x:
+                            max_x = px
+                        if py < min_y:
+                            min_y = py
+                        elif py > max_y:
+                            max_y = py
+            for pts in tx_lines_aeqd:
+                for px, py in pts:
+                    if env_x0 <= px <= env_x1 and env_y0 <= py <= env_y1:
+                        if px < min_x:
+                            min_x = px
+                        elif px > max_x:
+                            max_x = px
+                        if py < min_y:
+                            min_y = py
+                        elif py > max_y:
+                            max_y = py
+    else:
+        xs = rwy_xs + blk_xs
+        ys = rwy_ys + blk_ys
+        if not xs or not ys:
+            msg = "No runway reference" if rec.get("reject_reason") == "no_runway_reference" else "No runway geometry to plot"
+            draw.text((16, panel_h // 2), msg, fill=(140, 40, 40))
+            return img
+        min_x, max_x = min(xs), max(xs)
+        min_y, max_y = min(ys), max(ys)
+
     span_x = max(max_x - min_x, 100.0)
     span_y = max(max_y - min_y, 100.0)
-    pad = 16
+    pad = 12 if metrics is not None else 16
     draw_w = panel_w - 2 * pad
-    draw_h = panel_h - header_h - 2 * pad - 18
-    scale = min(draw_w / span_x, draw_h / span_y) * 0.92
+    draw_h = panel_h - header_h - (ERROR_LEGEND_H if metrics is not None else 0) - 2 * pad - 22
+    scale = min(draw_w / span_x, draw_h / span_y) * (0.96 if tight_runway_framing else 0.92)
     cx_m = 0.5 * (min_x + max_x)
     cy_m = 0.5 * (min_y + max_y)
     cx_px = panel_w * 0.5
-    cy_px = header_h + pad + draw_h * 0.5
+    cy_px = header_h + (ERROR_LEGEND_H if metrics is not None else 0) + pad + draw_h * 0.5
 
     def to_px(xm: float, ym: float) -> tuple[float, float]:
         return (cx_px + (xm - cx_m) * scale, cy_px - (ym - cy_m) * scale)
 
     for pts in pavement_aeqd:
-        draw.polygon([to_px(x, y) for x, y in pts], fill=(207, 207, 207))
+        draw.polygon([to_px(x, y) for x, y in pts], fill=(196, 203, 212))
     for pts in black_aeqd:
         draw.polygon([to_px(x, y) for x, y in pts], fill=(230, 126, 34))
     for pts in truth_aeqd:
-        draw.polygon([to_px(x, y) for x, y in pts], outline=(0, 175, 210), width=2)
+        draw.polygon([to_px(x, y) for x, y in pts], outline=(0, 180, 220), width=2)
+    for pts in tx_lines_aeqd:
+        draw.line([to_px(x, y) for x, y in pts], fill=(40, 205, 65), width=1)
 
-    # Scale bar (choose clean metric length ~15-30% of panel width).
+    if not pdf_path.exists() or not m_pdf_to_aeqd or len(m_pdf_to_aeqd) != 6:
+        draw.text((10, header_h + 6), "PDF/affine missing (truth/OSM shown)", fill=(140, 40, 40))
+
+    # Redraw header bar on top so out-of-bounds PDF fills never obscure panel titles.
+    draw.rectangle([0, 0, panel_w, header_h], fill=(32, 36, 42))
+    draw.text(
+        (8, 9 if metrics is not None else 10),
+        title[: 90 if metrics is not None else 62],
+        fill=(240, 242, 245),
+    )
+
+    if metrics is not None:
+        # Crisp inline legend strip directly under the header bar.
+        _draw_legend_strip(draw, panel_w, header_h, ERROR_LEGEND_H)
+
+    # Redraw clean bottom footer strip so scale bar is always legible.
+    footer_h = 22
+    draw.rectangle([0, panel_h - footer_h, panel_w, panel_h], fill=(245, 246, 248))
+
+    # Scale bar (choose clean metric length ~15-35% of panel width).
     bar_m = 500
-    if 1000 * scale < draw_w * 0.35:
-        bar_m = 1000
-    elif 500 * scale > draw_w * 0.45:
-        bar_m = 250
-    bar_px = max(20, int(round(bar_m * scale)))
-    bx0, by0 = 12, panel_h - 14
+    for candidate in (100, 250, 500, 1000, 2000):
+        px = candidate * scale
+        if draw_w * 0.12 <= px <= draw_w * 0.36:
+            bar_m = candidate
+            break
+    else:
+        if 1000 * scale < draw_w * 0.35:
+            bar_m = 1000
+        elif 500 * scale > draw_w * 0.45:
+            bar_m = 250
+    bar_px = max(18, int(round(bar_m * scale)))
+    bx0, by0 = 10, panel_h - 11
     draw.line([(bx0, by0), (bx0 + bar_px, by0)], fill=(40, 44, 52), width=2)
     draw.line([(bx0, by0 - 3), (bx0, by0 + 3)], fill=(40, 44, 52), width=2)
     draw.line([(bx0 + bar_px, by0 - 3), (bx0 + bar_px, by0 + 3)], fill=(40, 44, 52), width=2)
     draw.text((bx0 + bar_px + 6, by0 - 6), f"{bar_m} m", fill=(40, 44, 52))
 
+    # Crisp subtle border around panel.
+    draw.rectangle([0, 0, panel_w - 1, panel_h - 1], outline=(210, 214, 220), width=1)
     return img
+
+
+def _draw_legend_strip(draw: ImageDraw.ImageDraw, width: int, top_y: int, height: int) -> None:
+    """Draw a compact high-contrast legend strip directly below the panel header."""
+    draw.rectangle([0, top_y, width, top_y + height], fill=(46, 51, 59))
+    items = [
+        ("fill", (196, 203, 212), "DTPP pavement (RGB 0.812)"),
+        ("fill", (230, 126, 34), "PDF black fills"),
+        ("outline", (0, 180, 220), "NASR/CIFP truth rwys"),
+        ("line", (40, 205, 65), "OSM taxiways"),
+    ]
+    x = 10
+    cy = top_y + height // 2
+    for kind, color, label in items:
+        if kind == "fill":
+            draw.rectangle([x, cy - 4, x + 10, cy + 4], fill=color, outline=(140, 146, 154))
+        elif kind == "outline":
+            draw.rectangle([x, cy - 4, x + 10, cy + 4], outline=color, width=2)
+        else:
+            draw.line([(x, cy), (x + 12, cy)], fill=color, width=2)
+        draw.text((x + 15, cy - 6), label, fill=(225, 228, 232))
+        x += len(label) * 6 + 34
+
+
+def _discover_existing_error_images(report_dir: Path) -> dict[str, str]:
+    """Return `{airport_id: 'errors/<ID>.png'}` for already-rendered per-airport PNGs."""
+    err_dir = report_dir / ERROR_IMAGES_SUBDIR
+    if not err_dir.exists():
+        return {}
+    return {p.stem: f"{ERROR_IMAGES_SUBDIR}/{p.name}" for p in sorted(err_dir.glob("*.png")) if p.is_file()}
+
+
+def _sort_bucket_items(bucket: str, items: list[tuple[str, dict[str, Any], dict[str, Any]]]) -> None:
+    if bucket == "georef_bug":
+        items.sort(key=lambda t: (bool(t[1].get("verified")), -(float(t[1].get("median_edge_err_m") or 0.0)), t[0]))
+    elif bucket in ("joint_rigid_shift", "parallel_taxiway_offset"):
+        items.sort(key=lambda t: (-float(t[2].get("tx_f2_gain") or 0.0), float(t[2].get("frac2") or 1.0), t[0]))
+    elif bucket == "missing_in_dtpp":
+        items.sort(key=lambda t: (-float(t[2].get("absent_osm_apron_m2") or 0.0), -float(t[2].get("d_p90_m") or 0.0), t[0]))
+    elif bucket == "military_no_pavement":
+        items.sort(key=lambda t: t[0])
+    else:
+        items.sort(key=lambda t: (float(t[2].get("frac2") or 1.0), -float(t[2].get("out2_m") or 0.0), t[0]))
+
+
+def render_error_images(
+    *,
+    georef: dict[str, dict[str, Any]],
+    audit_metrics: dict[str, dict[str, Any]],
+    military_ids: set[str],
+    pdfs_dir: Path,
+    runways_path: Path,
+    airports_path: Path,
+    osm_lines_path: Path,
+    output_dir: Path,
+) -> dict[str, str]:
+    """Render individual 640x480 PNGs under `<output_dir>/errors/<AIRPORT_ID>.png` for all 3 error buckets."""
+    bucketed: dict[str, list[tuple[str, dict[str, Any], dict[str, Any]]]] = {b: [] for b in ERROR_IMAGE_BUCKETS}
+    for aid, rec in sorted(georef.items()):
+        m = audit_metrics.get(aid) or _fallback_metrics(rec)
+        bkt = classify_defect_bucket(rec, m, is_military_pdf=(aid in military_ids))
+        if bkt in bucketed:
+            bucketed[bkt].append((aid, rec, m))
+
+    refs = load_runway_refs(runways_path) if runways_path.exists() else {}
+
+    apt_pts: dict[str, Point] = {}
+    if airports_path.exists():
+        for ft in _load_json(airports_path).get("features") or []:
+            aid = str((ft.get("properties") or {}).get("id") or "").strip()
+            gd = ft.get("geometry")
+            if aid and aid in refs and gd:
+                g = shapely.force_2d(shape(gd))
+                apt_pts[aid] = g if isinstance(g, Point) else g.centroid
+    all_apt_ids = list(apt_pts.keys())
+    apt_tree = STRtree([apt_pts[aid] for aid in all_apt_ids]) if all_apt_ids else None
+
+    osm_twys: list[tuple[BaseGeometry, dict[str, Any]]] = []
+    osm_twy_geoms: list[BaseGeometry] = []
+    if osm_lines_path.exists():
+        for ft in _load_json(osm_lines_path).get("features") or []:
+            props = ft.get("properties") or {}
+            if str(props.get("aeroway") or "").strip().lower() != "taxiway" or _is_unpaved_surface(props):
+                continue
+            gd = ft.get("geometry")
+            if not gd:
+                continue
+            g = shapely.force_2d(shape(gd))
+            if not g.is_empty:
+                osm_twys.append((g, props))
+                osm_twy_geoms.append(g)
+    twy_tree = STRtree(osm_twy_geoms) if osm_twy_geoms else None
+
+    def _local_osm_tx(aid: str, rec: dict[str, Any], ref: AirportRef | None) -> BaseGeometry | None:
+        if ref is None or twy_tree is None:
+            return None
+        lon0, lat0 = ref.lon0, ref.lat0
+        rx0, ry0, rx1, ry1 = ref.rwy_union_aeqd.bounds
+        clip_box: BaseGeometry = box(rx0 - 1500.0, ry0 - 1500.0, rx1 + 1500.0, ry1 + 1500.0)
+        pv_bbox = rec.get("planview_bbox_pt")
+        aff = rec.get("affine_pdf_to_aeqd")
+        if pv_bbox and len(pv_bbox) == 4 and aff and len(aff) == 6:
+            pv_aeqd = apply_affine_geom(box(*[float(v) for v in pv_bbox]), tuple(float(v) for v in aff))
+            pv_inter = clip_box.intersection(pv_aeqd)
+            if not pv_inter.is_empty:
+                clip_box = pv_inter
+        clip_wgs = project_from_aeqd(clip_box, lon0, lat0)
+        own_pt_wgs = apt_pts.get(aid, Point(lon0, lat0))
+        neighbor_pts_wgs: list[Point] = []
+        if apt_tree is not None:
+            for idx in apt_tree.query(own_pt_wgs.buffer(0.15)):
+                oid = all_apt_ids[int(idx)]
+                if oid != aid:
+                    neighbor_pts_wgs.append(apt_pts[oid])
+        cand_twys = [osm_twys[int(i)] for i in twy_tree.query(clip_wgs, predicate="intersects")]
+        tx_u, _ = _filter_airport_osm_geometry(
+            lon0=lon0,
+            lat0=lat0,
+            rwy_union_aeqd=ref.rwy_union_aeqd,
+            planview_bbox_pt=pv_bbox,
+            affine_pdf_to_aeqd=aff,
+            own_pt_wgs=own_pt_wgs,
+            neighbor_pts_wgs=neighbor_pts_wgs,
+            osm_taxiways=cand_twys,
+            osm_aprons=[],
+        )
+        return tx_u
+
+    err_dir = output_dir / ERROR_IMAGES_SUBDIR
+    err_dir.mkdir(parents=True, exist_ok=True)
+    written: dict[str, str] = {}
+    total_bytes = 0
+    for bucket in ERROR_IMAGE_BUCKETS:
+        items = bucketed[bucket]
+        _sort_bucket_items(bucket, items)
+        include_pav = bucket in ("joint_rigid_shift", "parallel_taxiway_offset")
+        for aid, rec, m in items:
+            ref = refs.get(aid)
+            pdf_name = rec.get("pdf_name") or ""
+            tx_u = _local_osm_tx(aid, rec, ref)
+            panel = _render_panel(
+                aid,
+                bucket,
+                rec,
+                pdfs_dir / pdf_name,
+                ref,
+                panel_w=ERROR_PANEL_W,
+                panel_h=ERROR_PANEL_H,
+                osm_tx_aeqd=tx_u,
+                metrics=m,
+                tight_runway_framing=True,
+                include_pavement_in_bounds=include_pav,
+            )
+            fname = f"{aid}.png"
+            out_path = err_dir / fname
+            panel.save(out_path, format="PNG", optimize=True)
+            total_bytes += out_path.stat().st_size
+            written[aid] = f"{ERROR_IMAGES_SUBDIR}/{fname}"
+
+    # Remove stale PNGs for airports no longer in any error bucket.
+    keep_files = {f"{aid}.png" for aid in written}
+    for p in err_dir.glob("*.png"):
+        if p.name not in keep_files:
+            p.unlink()
+
+    print(f"Wrote {len(written)} per-airport error PNGs to {err_dir} ({total_bytes / 1024:.1f} KB total)")
+    return written
 
 
 def render_alignment_examples(
@@ -709,6 +982,7 @@ def generate_report_markdown(
     hotspot_counts: tuple[int, int],
     include_examples_image: bool = False,
     examples_rel_path: str = "dtpp_alignment_examples.png",
+    error_image_rel_paths: dict[str, str] | None = None,
     audit_metrics: dict[str, dict[str, Any]] | None = None,
     military_ids: set[str] | None = None,
     xmp_dates: dict[str, str | None] | None = None,
@@ -895,6 +1169,7 @@ def generate_report_markdown(
         ]
     )
 
+    err_img_map = error_image_rel_paths or {}
     for bkt in DEFECT_BUCKETS:
         items = bucketed[bkt]
         lines.extend([f"### `{bkt}` ({len(items)})", ""])
@@ -902,8 +1177,10 @@ def generate_report_markdown(
             lines.extend(["_None._", ""])
             continue
 
+        _sort_bucket_items(bkt, items)
+        show_preview = bkt in ERROR_IMAGE_BUCKETS and any(aid in err_img_map for aid, _, _ in items)
+
         if bkt == "military_no_pavement":
-            items.sort(key=lambda t: t[0])
             lines.extend(
                 [
                     "| Airport | Reject Reason | IoU | Edge Err (m) | Raw `frac2` | XMP CreateDate |",
@@ -920,53 +1197,65 @@ def generate_report_markdown(
             continue
 
         if bkt == "georef_bug":
-            items.sort(key=lambda t: (bool(t[1].get("verified")), -(float(t[1].get("median_edge_err_m") or 0.0)), t[0]))
-            lines.extend(
-                [
-                    (
-                        "| Airport | Status / Reason | IoU | Edge Err (m) | `frac2` | `out2_m` | "
-                        "`tx_f2_gain` | `apron_cov_delta` | `absent_osm_apron_m2` | `d_p90_m` | XMP CreateDate |"
-                    ),
-                    "| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :--- |",
-                ]
+            hdr = (
+                "| Airport | Status / Reason | IoU | Edge Err (m) | `frac2` | `out2_m` | "
+                "`tx_f2_gain` | `apron_cov_delta` | `absent_osm_apron_m2` | `d_p90_m` | XMP CreateDate |"
             )
+            sep = "| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :--- |"
+            if show_preview:
+                hdr += " Preview |"
+                sep += " :--- |"
+            lines.extend([hdr, sep])
             for aid, r, m in items:
                 status = "verified_wn" if r.get("verified") else str(r.get("reject_reason") or "unknown")
-                lines.append(
+                row = (
                     f"| `{aid}` | `{status}` | {_fmt_opt(r.get('runway_iou'), '.4f')} | "
                     f"{_fmt_opt(r.get('median_edge_err_m'), '.2f')} | {_fmt_opt(m.get('frac2'), '.4f')} | "
                     f"{_fmt_opt(m.get('out2_m'), '.1f')} | {_fmt_opt(m.get('tx_f2_gain'), '+.4f')} | "
                     f"{_fmt_opt(m.get('apron_cov_delta'), '+.4f')} | {_fmt_opt(m.get('absent_osm_apron_m2'), '.0f')} | "
                     f"{_fmt_opt(m.get('d_p90_m'), '.1f')} | `{xmp_map.get(aid) or '—'}` |"
                 )
+                if show_preview:
+                    rel = err_img_map.get(aid)
+                    row += f" [png]({rel}) |" if rel else " — |"
+                lines.append(row)
             lines.append("")
+            if show_preview:
+                gallery_items = [(aid, err_img_map[aid]) for aid, _, _ in items if aid in err_img_map]
+                lines.extend([f"<details><summary>Show all {len(gallery_items)} images</summary>", ""])
+                for aid, rel in gallery_items:
+                    lines.append(f"![{aid}]({rel})")
+                lines.extend(["", "</details>", ""])
             continue
 
-        if bkt in ("joint_rigid_shift", "parallel_taxiway_offset"):
-            items.sort(key=lambda t: (-float(t[2].get("tx_f2_gain") or 0.0), float(t[2].get("frac2") or 1.0), t[0]))
-        elif bkt == "missing_in_dtpp":
-            items.sort(key=lambda t: (-float(t[2].get("absent_osm_apron_m2") or 0.0), -float(t[2].get("d_p90_m") or 0.0), t[0]))
-        else:
-            items.sort(key=lambda t: (float(t[2].get("frac2") or 1.0), -float(t[2].get("out2_m") or 0.0), t[0]))
-
-        lines.extend(
-            [
-                (
-                    "| Airport | `frac2` | `out2_m` | `tx_f2_gain` | `apron_cov_delta` | "
-                    "Shift (dx, dy m) | `absent_osm_apron_m2` | `d_p90_m` | IoU | Edge Err (m) | XMP CreateDate |"
-                ),
-                "| :--- | ---: | ---: | ---: | ---: | :--- | ---: | ---: | ---: | ---: | :--- |",
-            ]
+        hdr = (
+            "| Airport | `frac2` | `out2_m` | `tx_f2_gain` | `apron_cov_delta` | "
+            "Shift (dx, dy m) | `absent_osm_apron_m2` | `d_p90_m` | IoU | Edge Err (m) | XMP CreateDate |"
         )
+        sep = "| :--- | ---: | ---: | ---: | ---: | :--- | ---: | ---: | ---: | ---: | :--- |"
+        if show_preview:
+            hdr += " Preview |"
+            sep += " :--- |"
+        lines.extend([hdr, sep])
         for aid, r, m in items:
-            lines.append(
+            row = (
                 f"| `{aid}` | {_fmt_opt(m.get('frac2'), '.4f')} | {_fmt_opt(m.get('out2_m'), '.1f')} | "
                 f"{_fmt_opt(m.get('tx_f2_gain'), '+.4f')} | {_fmt_opt(m.get('apron_cov_delta'), '+.4f')} | "
                 f"`{_fmt_shift(m)}` | {_fmt_opt(m.get('absent_osm_apron_m2'), '.0f')} | "
                 f"{_fmt_opt(m.get('d_p90_m'), '.1f')} | {_fmt_opt(r.get('runway_iou'), '.4f')} | "
                 f"{_fmt_opt(r.get('median_edge_err_m'), '.2f')} | `{xmp_map.get(aid) or '—'}` |"
             )
+            if show_preview:
+                rel = err_img_map.get(aid)
+                row += f" [png]({rel}) |" if rel else " — |"
+            lines.append(row)
         lines.append("")
+        if show_preview:
+            gallery_items = [(aid, err_img_map[aid]) for aid, _, _ in items if aid in err_img_map]
+            lines.extend([f"<details><summary>Show all {len(gallery_items)} images</summary>", ""])
+            for aid, rel in gallery_items:
+                lines.append(f"![{aid}]({rel})")
+            lines.extend(["", "</details>", ""])
 
     return "\n".join(lines).rstrip() + "\n"
 
@@ -983,11 +1272,13 @@ def build_dtpp_report(
     report_path: Path | str = DEFAULT_REPORT_PATH,
     examples_path: Path | str = DEFAULT_EXAMPLES_PATH,
     render_examples: bool = False,
+    render_errors: bool = False,
 ) -> Path:
-    """Read d-TPP artifacts, write reports/dtpp_report.md, and optionally render the 6-panel PNG."""
+    """Read d-TPP artifacts, write reports/dtpp_report.md, and optionally render diagnostic PNGs."""
     cache_p = Path(cache_dir)
     manifest = _load_json(cache_p / DTPP_MANIFEST_NAME)
     georef = _load_json(Path(georef_path))
+    military_ids = _extract_military_pdf_ids(manifest)
     pavement_counts = _count_geojson_features(Path(pavement_raw_path))
     hotspot_counts = _count_geojson_features(Path(hotspots_raw_path))
     audit_metrics, xmp_dates = compute_all_audit_metrics(
@@ -1004,8 +1295,22 @@ def build_dtpp_report(
     if render_examples and georef:
         render_alignment_examples(georef, cache_p / DTPP_PDFS_DIRNAME, Path(runways_path), ex_p)
 
-    include_img = ex_p.exists()
     rep_p = Path(report_path)
+    if render_errors and georef:
+        error_images = render_error_images(
+            georef=georef,
+            audit_metrics=audit_metrics,
+            military_ids=military_ids,
+            pdfs_dir=cache_p / DTPP_PDFS_DIRNAME,
+            runways_path=Path(runways_path),
+            airports_path=Path(airports_path),
+            osm_lines_path=Path(osm_lines_path),
+            output_dir=rep_p.parent,
+        )
+    else:
+        error_images = _discover_existing_error_images(rep_p.parent)
+
+    include_img = ex_p.exists()
     try:
         rel_img = ex_p.relative_to(rep_p.parent).as_posix()
     except ValueError:
@@ -1018,8 +1323,9 @@ def build_dtpp_report(
         hotspot_counts=hotspot_counts,
         include_examples_image=include_img,
         examples_rel_path=rel_img,
+        error_image_rel_paths=error_images,
         audit_metrics=audit_metrics,
-        military_ids=_extract_military_pdf_ids(manifest),
+        military_ids=military_ids,
         xmp_dates=xmp_dates,
     )
     rep_p.parent.mkdir(parents=True, exist_ok=True)
@@ -1031,7 +1337,7 @@ def build_dtpp_report(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Generate d-TPP alignment report Markdown and optional diagnostic PNG.")
+    parser = argparse.ArgumentParser(description="Generate d-TPP alignment report Markdown and optional diagnostic PNGs.")
     parser.add_argument("--cache-dir", default=DTPP_CACHE_DIR)
     parser.add_argument("--georef", default=DTPP_GEOREF_PATH)
     parser.add_argument("--hotspots-raw", default=str(DEFAULT_HOTSPOTS_RAW_PATH))
@@ -1043,6 +1349,11 @@ def main() -> None:
     parser.add_argument("--output", default=str(DEFAULT_REPORT_PATH))
     parser.add_argument("--examples-output", default=str(DEFAULT_EXAMPLES_PATH))
     parser.add_argument("--render-examples", action="store_true", help="Render 6-panel PNG of representative alignments.")
+    parser.add_argument(
+        "--render-errors",
+        action="store_true",
+        help="Render individual 640x480 PNGs under reports/errors/<AIRPORT_ID>.png for all 3 alignment-error buckets.",
+    )
     args = parser.parse_args()
     build_dtpp_report(
         cache_dir=args.cache_dir,
@@ -1056,6 +1367,7 @@ def main() -> None:
         report_path=args.output,
         examples_path=args.examples_output,
         render_examples=args.render_examples,
+        render_errors=args.render_errors,
     )
 
 

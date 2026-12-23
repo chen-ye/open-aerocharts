@@ -29,7 +29,7 @@ CIFP download: https://aeronav.faa.gov/Upload_313-d/cifp/
 | Layer                               | Source Files                             | Status         | Output                                                       |
 | ----------------------------------- | ---------------------------------------- | -------------- | ------------------------------------------------------------ |
 | **Airport & Heliport Facilities**   | `APT_BASE.csv`, `APT_RWY.csv`            | ✅ Implemented | `data/nasr_facilities.json`, `data/nasr_metadata.json` (`elevation`, `icao_id`, `faa_id`, `has_tower`, `tower_type`, `far_139`, `mag_var_deg`, genuine `beacon_color`) |
-| **Runway & Threshold Enrichment**   | `APT_RWY.csv`, `APT_RWY_END.csv`         | ✅ Implemented | `data/nasr_runways.json` (runway lighting `HIRL`/`MIRL`/`LIRL`, markings, `als_type`, `has_rabbit`, `reil`, `centerline_lights`, `tdz_lights`, `vgsi`/`vgsi_angle`, `ils_type`, displaced thresholds, LAHSO, TDZE, geodesic true bearings) |
+| **Runway & Threshold Enrichment**   | `APT_RWY.csv`, `APT_RWY_END.csv`         | ✅ Implemented | `data/nasr_runways.json` (runway lighting `HIRL`/`MIRL`/`LIRL`, markings, `als_type`, `has_rabbit`, `reil`, `centerline_lights`, `tdz_lights`, `vgsi`/`vgsi_angle`, `ils_type`, displaced thresholds, LAHSO, TDZE, geodesic true bearings; paved military runways with `surface_type` `H`/`1` and published ILS/LOC approaches `end*_has_ils` promote NASR `marking_type: "NONE"` to `"PIR"` / `"NPI"`, while unpaved stays `"NONE"`) |
 | **Airport Communication Frequencies** | `FRQ.csv`                              | ✅ Implemented | Enriches `data/airports.geojson` (`frequencies` JSON array)  |
 | **Navaid Remarks & VOR Checkpoints** | `NAV_BASE.csv`, `NAV_RMK.csv`, `NAV_CKPT.csv` | ✅ Implemented | Enriches `data/navaids.fgb` (`remarks`, `checkpoints`)       |
 | **Airway Segment Altitudes (MCA)**  | `AWY_SEG_ALT.csv`                        | ✅ Implemented | Enriches `data/airways.fgb` (`mca`, `mca_info`)              |
@@ -98,6 +98,14 @@ Download: `https://aeronav.faa.gov/d-tpp/{yynn}/xml_data/d-TPP_Metafile.xml`, `h
 See [`dtpp_report.md`](../faa-ais-pmtiles/reports/dtpp_report.md) (auto-generated each cycle by `uv run dtpp-report`) for the current cycle's selection funnel, alignment verification metrics, rejection breakdown, and OSM taxiway centerline containment warnings.
 
 - OSM is **not** used as geometric truth for alignment (only as a tie-breaker on 180°-symmetric single-runway fields when text, north-arrow, and graticule cues are inconclusive).
+
+#### Georeferencing Strategy
+
+- **Primary reference:** Merged NASR + CIFP runway polygons (`data/diagrams/runways.geojsonl`), matched against solid black PDF runway fills (`RGB(0, 0, 0)`), not printed graticules.
+- **Why FAA graticules are not primary:** FAA PDFs are drafted in ellipsoidal WGS84/NAD83 rather than NAD27/spherical coordinates, but full-line `1'` grids show `5–16 m` rigid shifts or `0.3–3.3%` scale differences relative to NASR runways and OSM taxiways (`KOWB`, `KUES`, `KGYH`, `KACT`), and interior `30"` crosshairs can be mis-spaced (`KCSM` `-1.88%`).
+- **Gated graticule snapping:** Ignores short `30"` tick dashes (`max_len_pt < 15.0` and `span_pt < 40.0`). Snapping runs only when `m_init` is weak (`init_iou < 0.90` or `init_err > 1.0 m`, e.g., `KOAK`/`KLRU`) or pre-snap residuals agree within `2.5 m` shift and `0.25%` scale per axis. Length-normalized graticule weight is capped at `<= 0.75` on multi-runway plates, and pass-2 re-snapping is skipped when pass 1 rolls back.
+- **Width-collapse guard:** Multi-runway refinement switches to centerline midlines when PDF fill width differs by `> 5%` from NASR `width_ft`.
+- **Manual override fallback:** `src/dtpp/surface_overrides.json` (`force_osm_pavement`) provides manual per-airport fallback to OSM on stale or incomplete APDs.
 
 ---
 
