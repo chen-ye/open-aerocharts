@@ -318,7 +318,7 @@ Compiled at `-Z9 -z14 -r1 -P --hilbert` from 13 newline-delimited GeoJSON (`.geo
 - **ODbL Attribution & `source` Filtering**: Display `© OpenStreetMap contributors` alongside FAA credits when rendering `airport_diagrams.pmtiles`; filter `source != "OSM"` to isolate strictly FAA-authoritative surfaces (`"AM"` and `"DTPP"`).
 - **FAA d-TPP Extraction (`src/dtpp/`)**: Cycle `2612` (`AFD 29oct2026`) selectively downloads `586` of `923` APDs + `all_hotspot.pdf`, georeferences `463` plates by aligning PDF runway geometry to merged NASR/CIFP runways and snapping IAC-9 graticule hairlines, and emits `284` hotspots (`155` airports absent from `AM_Hotspot`) and `454` unified civil pavement surfaces (`source: "DTPP"`), keeping `airport_diagrams.pmtiles` at `37.1 MiB` (`101.0 MiB` total archives, `< 105 MiB` cap).
 
-See [datasources.md](datasources.md) for detailed dataset URLs, processing rules, and omitted VFR elements rationale.
+See [../docs/datasources.md](../docs/datasources.md) for detailed dataset URLs, processing rules, and omitted VFR elements rationale, and [reports/dtpp_report.md](reports/dtpp_report.md) for the auto-generated d-TPP alignment report.
 
 ---
 

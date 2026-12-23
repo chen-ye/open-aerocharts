@@ -29,7 +29,7 @@ from src.dtpp.georef import (
 )
 from src.dtpp.pdf_stream import extract_page_vectors
 
-DEFAULT_REPORT_PATH = Path("dtpp_report.md")
+DEFAULT_REPORT_PATH = Path("reports/dtpp_report.md")
 DEFAULT_EXAMPLES_PATH = Path("reports/dtpp_alignment_examples.png")
 DEFAULT_HOTSPOTS_RAW_PATH = Path("data/dtpp_hotspots_raw.geojson")
 DEFAULT_PAVEMENT_RAW_PATH = Path("data/dtpp_pavement_raw.geojson")
@@ -289,7 +289,7 @@ def generate_report_markdown(
     pavement_counts: tuple[int, int],
     hotspot_counts: tuple[int, int],
     include_examples_image: bool = False,
-    examples_rel_path: str = "reports/dtpp_alignment_examples.png",
+    examples_rel_path: str = "dtpp_alignment_examples.png",
 ) -> str:
     """Format the d-TPP alignment & extraction report as Markdown."""
     cycle = str(manifest.get("cycle") or (next(iter(georef.values()), {}).get("cycle") if georef else "unknown"))
@@ -444,7 +444,7 @@ def build_dtpp_report(
     examples_path: Path | str = DEFAULT_EXAMPLES_PATH,
     render_examples: bool = False,
 ) -> Path:
-    """Read d-TPP artifacts, write dtpp_report.md, and optionally render the 6-panel PNG."""
+    """Read d-TPP artifacts, write reports/dtpp_report.md, and optionally render the 6-panel PNG."""
     cache_p = Path(cache_dir)
     manifest = _load_json(cache_p / DTPP_MANIFEST_NAME)
     georef = _load_json(Path(georef_path))

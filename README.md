@@ -14,11 +14,15 @@ The project is split into two packages:
 - `client`: A reference MapLibre webapp to display the data, with aero chart
   styling.
 
-## Datasources
+## Documentation
 
-See [`faa-ais-pmtiles/datasources.md`](faa-ais-pmtiles/datasources.md) for all active aeronautical, airport-surface (`AM > DTPP > OSM`), and auxiliary sources, plus the auto-generated [`dtpp_report.md`](faa-ais-pmtiles/dtpp_report.md) alignment report. The client also renders AWS Open Data Registry Terrarium 3D terrain tiles and basemaps from CartoCDN, MapTiler, and Protomaps.
+- [`docs/datasources.md`](docs/datasources.md) — Active aeronautical, airport-surface (`AM > DTPP > OSM`), and auxiliary data sources, plus ODbL attribution notes.
+- [`docs/symbology.md`](docs/symbology.md) — Aeronautical point icons, enroute overlays, and `airport_diagrams.pmtiles` layer styling.
+- [`docs/references.md`](docs/references.md) — Cartography references, related projects, OSM conflation research, and licensing notes.
+- [`faa-ais-pmtiles/README.md`](faa-ais-pmtiles/README.md) — Data pipeline architecture, feature schemas, and build/validation commands.
+- [`faa-ais-pmtiles/reports/dtpp_report.md`](faa-ais-pmtiles/reports/dtpp_report.md) — Auto-generated d-TPP APD alignment and extraction report.
 
-For cartography references, related open-source projects, OSM sourcing/conflation research, and licensing notes, see [`references.md`](references.md).
+The client also renders AWS Open Data Registry Terrarium 3D terrain tiles and basemaps from CartoCDN, MapTiler, and Protomaps.
 
 ## Getting Started
 

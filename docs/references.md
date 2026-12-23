@@ -1,6 +1,6 @@
 # References & Research Notes
 
-Curated references, related open-source projects, and research notes informing `open-aerocharts`. For active pipeline sources, formats, and precedence rules, see [`faa-ais-pmtiles/datasources.md`](faa-ais-pmtiles/datasources.md).
+Curated references, related open-source projects, and research notes informing `open-aerocharts`. For active pipeline sources, formats, and precedence rules, see [`datasources.md`](datasources.md).
 
 ## Aeronautical Cartography & Related Projects
 

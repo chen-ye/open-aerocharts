@@ -78,7 +78,7 @@ def main():
     parser.add_argument(
         "--render-dtpp-examples",
         action="store_true",
-        help="Render reports/dtpp_alignment_examples.png when generating dtpp_report.md.",
+        help="Render reports/dtpp_alignment_examples.png when generating reports/dtpp_report.md.",
     )
     args = parser.parse_args()
 

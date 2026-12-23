@@ -69,7 +69,7 @@ class TestDtppReport(unittest.TestCase):
         self.assertIn("`KBAD`", md)
         self.assertIn("## OSM Taxiway Centerline Containment", md)
         self.assertIn("`KWRN`", md)
-        self.assertIn("![d-TPP alignment examples](reports/dtpp_alignment_examples.png)", md)
+        self.assertIn("![d-TPP alignment examples](dtpp_alignment_examples.png)", md)
 
     def test_build_dtpp_report_handles_missing_optional_files(self) -> None:
         with tempfile.TemporaryDirectory() as td:

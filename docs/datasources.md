@@ -95,7 +95,7 @@ Download: `https://aeronav.faa.gov/d-tpp/{yynn}/xml_data/d-TPP_Metafile.xml`, `h
 
 #### d-TPP Selection & Alignment Funnel
 
-See [`dtpp_report.md`](dtpp_report.md) (auto-generated each cycle by `uv run dtpp-report`) for the current cycle's selection funnel, alignment verification metrics, rejection breakdown, and OSM taxiway centerline containment warnings.
+See [`dtpp_report.md`](../faa-ais-pmtiles/reports/dtpp_report.md) (auto-generated each cycle by `uv run dtpp-report`) for the current cycle's selection funnel, alignment verification metrics, rejection breakdown, and OSM taxiway centerline containment warnings.
 
 - OSM is **not** used as geometric truth for alignment (only as a tie-breaker on 180°-symmetric single-runway fields when text, north-arrow, and graticule cues are inconclusive).
 
