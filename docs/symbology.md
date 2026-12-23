@@ -24,7 +24,6 @@ Coloring indicates whether airport is towered (cyan) or not (magenta).
 
 | Icon | Asset Name | Visual Description | Notes |
 | :---: | :--- | :--- | :--- |
-| ![apt-fuel-ticks](../client/src/assets/icons/apt-fuel-ticks.svg) | `apt-fuel-ticks` | Small same-color tick marks sticking out at 12, 3, 6, and 9 o'clock | Legacy overlay; variant icons incorporate ticks directly |
 | ![apt-beacon](../client/src/assets/icons/carbon/apt-beacon.svg) | `apt-beacon` | Open 5-point star | Can be dynamically superimposed on base airport icons |
 
 ## 2. NAVAIDs

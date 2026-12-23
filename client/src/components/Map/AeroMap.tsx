@@ -4463,22 +4463,6 @@ export const AeroMap: React.FC<AeroMapProps> = ({
 					{/* Airports */}
 					{aeronauticalLayers.showAirportsMaster && (
 						<>
-							{/* Fuel Ticks Underlay */}
-							{/* Fuel Ticks Underlay - disabled per request for IFR style */}
-							{/* <Layer
-                id="airports-fuel-ticks"
-                type="symbol"
-                source="src-airports-navaids"
-                source-layer="airports"
-                filter={["all", ["==", ["get", "has_fuel"], true], getZoomRankFilter({ 0: 1, 7: 2, 9: 3, 11: 6 })] as maplibregl.ExpressionSpecification}
-                layout={{
-                  'icon-image': 'apt-fuel-ticks',
-                  'icon-size': 0.8,
-                  'icon-allow-overlap': true,
-                  'icon-ignore-placement': true,
-                  'symbol-sort-key': 1
-                }}
-              /> */}
 							{aeronauticalLayers.publicAirports && (
 								<Layer
 									id="airports-public"
