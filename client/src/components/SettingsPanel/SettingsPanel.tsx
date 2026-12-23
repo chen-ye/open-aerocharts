@@ -236,10 +236,18 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
 								</Flex>
 
 								<Flex direction="column" gap="2">
-									<Text as="label" size="2">
-										Brightness
-									</Text>
+									<Flex align="baseline" justify="between">
+										<Text size="2">Brightness</Text>
+										<Text
+											size="1"
+											color={grayColor}
+											style={{ fontVariantNumeric: "tabular-nums" }}
+										>
+											{basemapBrightness}%
+										</Text>
+									</Flex>
 									<Slider
+										aria-label="Brightness"
 										value={[basemapBrightness]}
 										onValueChange={(val: number[]) =>
 											setBasemapBrightness(val[0])

@@ -489,11 +489,9 @@ export const AeronauticalSettings: React.FC<AeronauticalSettingsProps> = ({
 			{layers.showAll && (
 				<Flex direction="column" gap="4">
 					{/* Map Density */}
-					<Box>
-						<Flex align="center" justify="between" mb="2">
-							<Text size="2" weight="bold">
-								Map Density
-							</Text>
+					<Flex direction="column" gap="2">
+						<Flex align="baseline" justify="between">
+							<Text size="2">Map Density</Text>
 							<Text size="1" color={grayColor}>
 								{layers.declutterLevel === -2
 									? "Low"
@@ -505,6 +503,7 @@ export const AeronauticalSettings: React.FC<AeronauticalSettingsProps> = ({
 							</Text>
 						</Flex>
 						<Slider
+							aria-label="Map Density"
 							min={1}
 							max={4}
 							step={1}
@@ -524,7 +523,7 @@ export const AeronauticalSettings: React.FC<AeronauticalSettingsProps> = ({
 								updateLayer("declutterLevel", offset);
 							}}
 						/>
-					</Box>
+					</Flex>
 					<Separator size="4" />
 
 					{/* Airports */}
@@ -620,8 +619,8 @@ export const AeronauticalSettings: React.FC<AeronauticalSettingsProps> = ({
 								checked={layers.airportHotspots}
 								onChange={(c: boolean) => updateLayer("airportHotspots", c)}
 							/>
-							<Flex direction="column" gap="1" pt="1">
-								<Flex align="center" justify="between">
+							<Flex direction="column" gap="2" pt="1">
+								<Flex align="baseline" justify="between">
 									<Text size="2">Diagram Opacity</Text>
 									<Text
 										size="1"
