@@ -79,7 +79,6 @@ Markers for hazards to flight.
 | :---: | :--- | :--- | :--- |
 | ![obs-minor-lit](../client/src/assets/icons/carbon/obs-minor-lit.svg) | `obs-minor-lit` | Minor obstacle with radiating light rays | Lighted obstacle < 1000' AGL |
 | ![obs-major-lit](../client/src/assets/icons/carbon/obs-major-lit.svg) | `obs-major-lit` | Major obstacle with radiating light rays | Lighted obstacle ≥ 1000' AGL |
-| ![obs-lighted-mod](../client/src/assets/icons/obs-lighted-mod.svg) | `obs-lighted-mod` | Radiating light rays | Legacy overlay placed on top of standard obstacle icons |
 
 ## 5. Enroute Grid & Infrastructure
 
