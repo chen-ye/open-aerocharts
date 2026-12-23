@@ -156,44 +156,6 @@ const LineSwatch = ({
 	</svg>
 );
 
-const MtrSwatch = () => (
-	<svg
-		width="22"
-		height="14"
-		viewBox="0 0 22 14"
-		aria-hidden="true"
-		style={{ display: "block", flexShrink: 0 }}
-	>
-		<line
-			x1="1"
-			y1="2.5"
-			x2="21"
-			y2="2.5"
-			stroke={indigo.indigo9}
-			strokeWidth={1.8}
-			strokeDasharray="5 2.5"
-		/>
-		<line
-			x1="1"
-			y1="7"
-			x2="21"
-			y2="7"
-			stroke={amber.amber9}
-			strokeWidth={1.8}
-			strokeDasharray="5 2.5"
-		/>
-		<line
-			x1="1"
-			y1="11.5"
-			x2="21"
-			y2="11.5"
-			stroke={teal.teal9}
-			strokeWidth={1.8}
-			strokeDasharray="5 2.5"
-		/>
-	</svg>
-);
-
 const WindFarmSwatch = ({ color }: { color: string }) => (
 	<svg
 		width="1em"
@@ -918,7 +880,7 @@ export const AeronauticalSettings: React.FC<AeronauticalSettingsProps> = ({
 							<ToggleRow
 								id="layer-mtrs"
 								label="Military Training Routes"
-								legend={<MtrSwatch />}
+								legend={<LineSwatch color={gray.gray9} innerBand={true} />}
 								checked={layers.mtrs}
 								disabled={!layers.showVfrMaster}
 								onChange={(c: boolean) => updateLayer("mtrs", c)}

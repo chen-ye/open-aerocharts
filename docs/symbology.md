@@ -60,7 +60,7 @@ Icons representing specific coordinate points in the sky and VFR routing element
 
 | Feature | Representation | Visual Description | Notes |
 | :--- | :--- | :--- | :--- |
-| **Military Training Routes** (`IR` / `VR` / `SR`) | Line + corridor polygon + label | Dashed centerline with translucent width corridor and route/altitude labels: Instrument `IR` (indigo), Visual `VR` (amber), Slow Speed Low Altitude `SR` (teal) | ADDS `MTRSegment` + NASR `MTR_BASE`/`MTR_PT` |
+| **Military Training Routes** (`IR` / `VR` / `SR`) | Line + corridor polygon + label | Subdued neutral slate continuous centerline (`1.0 px`, `0.55` opacity) with faint translucent width corridor (`0.05` opacity) and quiet route/altitude labels — styled as a subdued sibling of Victor/Jet airways | ADDS `MTRSegment` + NASR `MTR_BASE`/`MTR_PT` |
 
 ## 4. Obstructions & Relief
 

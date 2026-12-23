@@ -3883,18 +3883,8 @@ export const AeroMap: React.FC<AeroMapProps> = ({
 								minzoom={getZoom(6)}
 								filter={getZoomRankFilter({ 0: 2, 4: 3, 6: 6 })}
 								paint={{
-									"fill-color": [
-										"match",
-										["get", "mtr_type"],
-										"IR",
-										isDarkMap ? indigoDark.indigo9 : indigo.indigo9,
-										"VR",
-										isDarkMap ? amberDark.amber9 : amber.amber9,
-										"SR",
-										isDarkMap ? tealDark.teal9 : teal.teal9,
-										isDarkMap ? slateDark.slate9 : slate.slate9,
-									] as unknown as maplibregl.ExpressionSpecification,
-									"fill-opacity": 0.08,
+									"fill-color": isDarkMap ? slateDark.slate9 : slate.slate9,
+									"fill-opacity": 0.05,
 								}}
 							/>
 							<Layer
@@ -3916,20 +3906,9 @@ export const AeroMap: React.FC<AeroMapProps> = ({
 								minzoom={getZoom(4)}
 								filter={getZoomRankFilter({ 0: 2, 4: 3, 6: 6 })}
 								paint={{
-									"line-color": [
-										"match",
-										["get", "mtr_type"],
-										"IR",
-										isDarkMap ? indigoDark.indigo9 : indigo.indigo9,
-										"VR",
-										isDarkMap ? amberDark.amber9 : amber.amber9,
-										"SR",
-										isDarkMap ? tealDark.teal9 : teal.teal9,
-										isDarkMap ? slateDark.slate9 : slate.slate9,
-									] as unknown as maplibregl.ExpressionSpecification,
-									"line-width": 1.4,
-									"line-dasharray": [6, 3],
-									"line-opacity": 0.75,
+									"line-color": isDarkMap ? slateDark.slate9 : slate.slate9,
+									"line-width": 1.0,
+									"line-opacity": 0.55,
 								}}
 							/>
 							<Layer
@@ -3988,24 +3967,14 @@ export const AeroMap: React.FC<AeroMapProps> = ({
 										],
 									] as unknown as maplibregl.ExpressionSpecification,
 									"text-font": labelFontBold,
-									"text-size": 10,
+									"text-size": 9.5,
 									"text-keep-upright": true,
 									"text-max-angle": 30,
 									"text-allow-overlap": false,
 									"text-ignore-placement": false,
 								}}
 								paint={{
-									"text-color": [
-										"match",
-										["get", "mtr_type"],
-										"IR",
-										isDarkMap ? indigoDark.indigo11 : indigo.indigo11,
-										"VR",
-										isDarkMap ? amberDark.amber11 : amber.amber11,
-										"SR",
-										isDarkMap ? tealDark.teal11 : teal.teal11,
-										isDarkMap ? slateDark.slate11 : slate.slate11,
-									] as unknown as maplibregl.ExpressionSpecification,
+									"text-color": isDarkMap ? slateDark.slate11 : slate.slate11,
 									"text-halo-color": haloColor,
 									"text-halo-width": 1.5,
 								}}
