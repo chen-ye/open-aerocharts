@@ -26,7 +26,7 @@ from src.nasr.enrichment import (
     parse_nasr_frequencies,
     parse_nasr_navaids_csvs,
 )
-from src.nasr.facilities import _open_csv_stream, _parse_coord, parse_nasr_facilities
+from src.nasr.facilities import _open_csv_stream, _parse_coord, parse_nasr_facilities, parse_nasr_runway_details
 from src.nasr.pja import parse_pja_csv
 
 NFDC_BASE = "https://nfdc.faa.gov/webContent/28DaySub/"
@@ -226,6 +226,7 @@ def get_airport_metadata() -> dict[str, dict]:
     nasr_navaids_path = "data/nasr_navaids.json"
     nasr_fix_charts_path = "data/nasr_fix_charts.json"
     nasr_airway_mcas_path = "data/nasr_airway_mcas.json"
+    nasr_runways_path = "data/nasr_runways.json"
 
     if (
         os.path.exists(cache_path)
@@ -237,6 +238,7 @@ def get_airport_metadata() -> dict[str, dict]:
         and os.path.exists(nasr_navaids_path)
         and os.path.exists(nasr_fix_charts_path)
         and os.path.exists(nasr_airway_mcas_path)
+        and os.path.exists(nasr_runways_path)
     ):
         with open(cycle_path) as f:
             if f.read().strip() == cycle_date:
@@ -267,10 +269,12 @@ def get_airport_metadata() -> dict[str, dict]:
     navaids_data: list[dict] = []
     fix_charts_data: dict = {"by_key": {}, "by_id": {}}
     airway_mcas_data: dict = {}
+    nasr_runways_data: dict[str, dict] = {}
 
     with zipfile.ZipFile(io.BytesIO(r.content)) as z:
         apt_filename = None
         rwy_filename = None
+        rwy_end_filename = None
         pja_filename = None
         fix_filename = None
         fix_chrt_filename = None
@@ -287,6 +291,8 @@ def get_airport_metadata() -> dict[str, dict]:
                 apt_filename = name
             elif rwy_filename is None and basename == "APT_RWY.CSV":
                 rwy_filename = name
+            elif rwy_end_filename is None and basename == "APT_RWY_END.CSV":
+                rwy_end_filename = name
             elif pja_filename is None and basename == "PJA_BASE.CSV":
                 pja_filename = name
             elif fix_filename is None and basename == "FIX_BASE.CSV":
@@ -319,6 +325,43 @@ def get_airport_metadata() -> dict[str, dict]:
                         facilities, metadata_lookup = parse_nasr_facilities(apt_stream, rwy_stream)
                 else:
                     facilities, metadata_lookup = parse_nasr_facilities(apt_stream, None)
+
+            if rwy_filename or rwy_end_filename:
+                apt_id_by_site: dict[tuple[str, str], str] = {}
+                with z.open(apt_filename) as f:
+                    for row in csv.DictReader(io.TextIOWrapper(f, encoding="utf-8", errors="replace")):
+                        status = (row.get("ARPT_STATUS") or "").strip().upper()
+                        if status and status != "O":
+                            continue
+                        arpt_id = (row.get("ARPT_ID") or "").strip().upper()
+                        if not arpt_id:
+                            continue
+                        site_no = (row.get("SITE_NO") or "").strip()
+                        if not site_no:
+                            continue
+                        site_type = (row.get("SITE_TYPE_CODE") or "").strip().upper()
+                        icao_id = (row.get("ICAO_ID") or "").strip().upper()
+                        apt_id_by_site[(site_no, site_type)] = icao_id or arpt_id
+
+                print(f"Parsing detailed NASR runways ({rwy_filename}, {rwy_end_filename})...")
+                with ExitStack() as stack:
+                    rwy_f = (
+                        io.TextIOWrapper(stack.enter_context(z.open(rwy_filename)), encoding="utf-8", errors="replace")
+                        if rwy_filename
+                        else None
+                    )
+                    rwy_end_f = (
+                        io.TextIOWrapper(stack.enter_context(z.open(rwy_end_filename)), encoding="utf-8", errors="replace")
+                        if rwy_end_filename
+                        else None
+                    )
+                    nasr_runways_data = parse_nasr_runway_details(rwy_f, rwy_end_f, apt_id_by_site)
+                for canonical_id, entry in nasr_runways_data.items():
+                    meta = metadata_lookup.get(canonical_id) or {}
+                    icao_id = (meta.get("icao_id") or "").strip().upper()
+                    if icao_id:
+                        entry["icao_id"] = icao_id
+                print(f"Parsed detailed runway records for {len(nasr_runways_data)} airports.")
         else:
             print("Warning: APT_BASE.csv not found in the NASR zip.")
 
@@ -480,6 +523,8 @@ def get_airport_metadata() -> dict[str, dict]:
         json.dump(fix_charts_data, f)
     with open(nasr_airway_mcas_path, "w") as f:
         json.dump(airway_mcas_data, f)
+    with open(nasr_runways_path, "w") as f:
+        json.dump(nasr_runways_data, f)
     with open(cycle_path, "w") as f:
         f.write(cycle_date)
 
@@ -545,5 +590,14 @@ def load_nasr_airway_mcas() -> dict:
     nasr_airway_mcas_path = "data/nasr_airway_mcas.json"
     if os.path.exists(nasr_airway_mcas_path):
         with open(nasr_airway_mcas_path) as f:
+            return json.load(f)
+    return {}
+
+
+def load_nasr_runways() -> dict[str, dict]:
+    """Fast check: returns the cached detailed NASR runway records if they exist, otherwise empty dict."""
+    nasr_runways_path = "data/nasr_runways.json"
+    if os.path.exists(nasr_runways_path):
+        with open(nasr_runways_path) as f:
             return json.load(f)
     return {}

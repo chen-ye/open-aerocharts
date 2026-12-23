@@ -7,6 +7,7 @@ formats (FlatGeobuf/GeoJSON), and the compilation of final PMTiles archives usin
 
 import argparse
 import concurrent.futures
+import datetime
 import json
 import os
 import subprocess
@@ -17,8 +18,11 @@ from src.adds import convert as shp_to_fgb
 from src.adds import fetch as fetch_airspace_shp
 from src.cifp import convert as cifp_to_fgb
 from src.cifp import fetch as fetch_cifp
+from src.common.utils import get_cycle_dates
+from src.diagrams import build_surface
 from src.nasr import fetch as fetch_nasr
 from src.nasr import pja
+from src.osm import fetch as fetch_osm
 from src.runways.merge import merge_runways
 from src.search import build_index
 from src.vfr import fetch as fetch_vfr
@@ -50,6 +54,15 @@ def fetch_nasr_wrapper():
     fetch_nasr.get_airport_metadata()
 
 
+def _resolve_cycle_date(cycle: str | None) -> str:
+    """Convert CIFP YYMMDD cycle token into YYYY-MM-DD cycle date used by ADDS/OSM caches."""
+    if cycle and len(cycle) == 6 and cycle.isdigit():
+        return datetime.datetime.strptime(cycle, "%y%m%d").strftime("%Y-%m-%d")
+    if cycle and len(cycle) == 10 and cycle[4] == "-" and cycle[7] == "-":
+        return cycle
+    return get_cycle_dates()[0].strftime("%Y-%m-%d")
+
+
 def main():
     parser = argparse.ArgumentParser(description="Build aeronautical PMTiles archives.")
     parser.add_argument(
@@ -78,6 +91,7 @@ def main():
         print(f"Cycle {cycle} is already the latest. Short-circuiting build pipeline.")
         return
 
+    cycle_date = _resolve_cycle_date(cycle)
     print("Step 1.5: Fetching data concurrently...")
     with concurrent.futures.ThreadPoolExecutor() as executor:
         futures = []
@@ -88,6 +102,7 @@ def main():
         futures.append(executor.submit(fetch_airspace_shp.main))
         futures.append(executor.submit(fetch_nasr_wrapper))
         futures.append(executor.submit(fetch_vfr.main))
+        futures.append(executor.submit(fetch_osm.fetch_all_osm, cycle_date))
         concurrent.futures.wait(futures)
         for future in futures:
             future.result()
@@ -111,8 +126,9 @@ def main():
         for future in futures:
             future.result()
 
-    print("Step 2.5: Merging Runways and Clustering Wind Farms...")
+    print("Step 2.5: Merging Runways, Synthesizing Airport Surface Layers, and Clustering Wind Farms...")
     merge_runways()
+    build_surface.build_all_surface_layers()
     vfr_wind_farms.convert_wind_farms()
 
     print("Step 3: Compiling into PMTiles with tippecanoe concurrently...")
@@ -159,12 +175,26 @@ def main():
         "uv run tippecanoe -Z0 -z10 -o output/waypoints_obstacles.pmtiles --drop-fraction-as-needed -f "
         "--order-by=rank --order-smallest-first " + " ".join(waypoints_obstacles_layers)
     )
+    diagram_layers = [
+        ("runways", "data/diagrams/runways.geojsonl"),
+        ("runway_labels", "data/diagrams/runway_labels.geojsonl"),
+        ("am_aprons", "data/diagrams/am_aprons.geojsonl"),
+        ("am_taxiways", "data/diagrams/am_taxiways.geojsonl"),
+        ("taxiway_centerlines", "data/diagrams/taxiway_centerlines.geojsonl"),
+        ("stopways", "data/diagrams/stopways.geojsonl"),
+        ("hold_shorts", "data/diagrams/hold_shorts.geojsonl"),
+        ("gates", "data/diagrams/gates.geojsonl"),
+        ("jetbridges", "data/diagrams/jetbridges.geojsonl"),
+        ("helipads", "data/diagrams/helipads.geojsonl"),
+        ("windsocks", "data/diagrams/windsocks.geojsonl"),
+        ("atc_towers", "data/diagrams/atc_towers.geojsonl"),
+        ("hotspots", "data/diagrams/hotspots.geojsonl"),
+    ]
     cmd_airport_diagrams = (
-        "uv run tippecanoe -Z9 -z14 -o output/airport_diagrams.pmtiles "
+        "uv run tippecanoe -Z9 -z14 -d12 -D10 --buffer=2 --simplify-only-low-zooms -S4 "
+        "-r1 -P --hilbert -o output/airport_diagrams.pmtiles "
         "--no-feature-limit --no-tile-size-limit -f "
-        "-L runways:data/runways.fgb "
-        "-L am_taxiways:data/am_taxiways.fgb "
-        "-L runway_labels:data/runway_labels.fgb"
+        + " ".join(f"-L {name}:{path}" for name, path in diagram_layers if os.path.exists(path))
     )
 
     vfr_layers = []

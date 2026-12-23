@@ -2,21 +2,43 @@
 Performs automated quality assurance checks on generated PMTiles.
 
 Decodes specific tiles at given zoom levels to verify the presence and properties
-of key features (e.g., major airports, specific waypoints).
+of key features (e.g., major airports, specific waypoints, zoom-gated airport
+surface diagram layers, enriched runway end/lighting attributes, and archive size bounds).
 """
 
 import json
+import math
 import os
 import subprocess
 import sys
 
+MIB = 1024 * 1024
+MAX_AIRPORT_DIAGRAMS_MIB = 38.0
+MAX_TOTAL_ARCHIVES_MIB = 105.0
+
 
 def run_decode(pmtiles_path, z, x, y):
-    cmd = f"tippecanoe-decode {pmtiles_path} {z} {x} {y}"
-    result = subprocess.run(cmd, shell=True, capture_output=True, text=True)
+    cmd = ["tippecanoe-decode", pmtiles_path, str(z), str(x), str(y)]
+    result = subprocess.run(cmd, capture_output=True, text=True)
     if result.returncode != 0:
         return None
     return result.stdout
+
+
+def parse_tile_layers(tile_json):
+    """Parse tippecanoe-decode output into {layer_name: [feature, ...]}."""
+    if not tile_json:
+        return {}
+    try:
+        data = json.loads(tile_json)
+    except json.JSONDecodeError:
+        return {}
+    layers = {}
+    for layer_collection in data.get("features", []):
+        layer_name = layer_collection.get("properties", {}).get("layer")
+        if layer_name:
+            layers[layer_name] = layer_collection.get("features", [])
+    return layers
 
 
 def check_feature_in_tile(tile_json, layer_name, matches):
@@ -24,27 +46,412 @@ def check_feature_in_tile(tile_json, layer_name, matches):
     Check if a feature exists in the tile that matches all provided property criteria.
     matches is a dict { "prop_name": "expected_value" }
     """
-    if not tile_json:
-        return False
-    try:
-        data = json.loads(tile_json)
-        # tippecanoe-decode returns a FeatureCollection containing FeatureCollections for each layer
-        for layer_collection in data.get("features", []):
-            current_layer = layer_collection.get("properties", {}).get("layer")
-            if current_layer == layer_name:
-                for feature in layer_collection.get("features", []):
-                    props = feature.get("properties", {})
-                    # Check if all key-value pairs in 'matches' are present in feature properties
-                    if all(props.get(k) == v for k, v in matches.items()):
-                        return True
-    except json.JSONDecodeError:
-        pass
+    layers = parse_tile_layers(tile_json)
+    for feature in layers.get(layer_name, []):
+        props = feature.get("properties", {})
+        if all(props.get(k) == v for k, v in matches.items()):
+            return True
     return False
+
+
+def _is_finite_number(val):
+    return isinstance(val, (int, float)) and not isinstance(val, bool) and math.isfinite(val)
+
+
+def _is_canonical_angle(val):
+    return _is_finite_number(val) and 0.0 <= float(val) < 360.0
+
+
+def _assert_runway_endpoints_and_bearings(features, context_label):
+    """Validate runway endpoint, ILS, bearing, and non-empty airport_id invariants."""
+    if not features:
+        return f"{context_label}: expected non-empty runways layer"
+    for feat in features:
+        props = feat.get("properties", {})
+        airport_id = props.get("airport_id")
+        if not isinstance(airport_id, str) or not airport_id.strip():
+            return f"{context_label}: empty airport_id on runway {props}"
+        for b_key in ("bearing_1", "bearing_2"):
+            if b_key in props and not _is_canonical_angle(props[b_key]):
+                return f"{context_label}: non-canonical {b_key}={props.get(b_key)!r}"
+        for prefix in ("end1", "end2"):
+            if not _is_finite_number(props.get(f"{prefix}_lon")) or not _is_finite_number(props.get(f"{prefix}_lat")):
+                return f"{context_label}: missing/non-finite {prefix}_lon/lat on {props.get('runway_id')}"
+            label = props.get(f"{prefix}_label")
+            if not isinstance(label, str) or not label.strip():
+                return f"{context_label}: missing {prefix}_label on {props.get('runway_id')}"
+            disp = props.get(f"{prefix}_displaced_thr_ft")
+            if not _is_finite_number(disp) or disp < 0:
+                return f"{context_label}: invalid {prefix}_displaced_thr_ft={disp!r}"
+            if not isinstance(props.get(f"{prefix}_has_ils"), bool):
+                return f"{context_label}: {prefix}_has_ils is not bool on {props.get('runway_id')}"
+    return None
+
+
+def _run_surface_and_enrichment_checks(output_dir, decode_cached):
+    """Run deep MVT assertions for airport_diagrams.pmtiles, airports_navaids.pmtiles, and archive sizes."""
+    results = []
+
+    def record(name, err):
+        results.append((name, err))
+
+    diag_path = os.path.join(output_dir, "airport_diagrams.pmtiles")
+    apt_path = os.path.join(output_dir, "airports_navaids.pmtiles")
+
+    # 1. Zoom-gate assertions on airport_diagrams.pmtiles
+    z10_ksfo = parse_tile_layers(decode_cached(diag_path, 10, 163, 396))
+    z10_rwys = z10_ksfo.get("runways", [])
+    z10_higher_layers = (
+        "am_aprons",
+        "am_taxiways",
+        "runway_labels",
+        "atc_towers",
+        "hotspots",
+        "gates",
+        "hold_shorts",
+        "taxiway_centerlines",
+    )
+    z10_leaked = {k: len(z10_ksfo.get(k, [])) for k in z10_higher_layers if z10_ksfo.get(k)}
+    if not z10_rwys:
+        record("Diagram Z10 zoom gate: KSFO runways-only (10/163/396)", "No runways found at Z10")
+    elif not all(
+        _is_finite_number(f.get("properties", {}).get("length")) and _is_finite_number(f.get("properties", {}).get("width"))
+        for f in z10_rwys
+    ):
+        record(
+            "Diagram Z10 zoom gate: KSFO runways-only (10/163/396)",
+            "Non-numeric runway length/width at Z10",
+        )
+    elif z10_leaked:
+        record(
+            "Diagram Z10 zoom gate: KSFO runways-only (10/163/396)",
+            f"Higher-zoom layers leaked into Z10: {z10_leaked}",
+        )
+    else:
+        record("Diagram Z10 zoom gate: KSFO runways-only (10/163/396)", None)
+
+    for apt, (x, y) in (("KSFO", (327, 792)), ("KABQ", (417, 810))):
+        z11_layers = parse_tile_layers(decode_cached(diag_path, 11, x, y))
+        z13_only = ("gates", "hold_shorts", "taxiway_centerlines")
+        leaked = {k: len(z11_layers.get(k, [])) for k in z13_only if z11_layers.get(k)}
+        if not z11_layers.get("am_aprons") or not z11_layers.get("am_taxiways"):
+            record(
+                f"Diagram Z11 zoom gate: {apt} aprons & taxiways (11/{x}/{y})",
+                f"Missing am_aprons ({len(z11_layers.get('am_aprons', []))}) or am_taxiways ({len(z11_layers.get('am_taxiways', []))})",
+            )
+        elif leaked:
+            record(
+                f"Diagram Z11 zoom gate: {apt} aprons & taxiways (11/{x}/{y})",
+                f"Z13 layers leaked into Z11: {leaked}",
+            )
+        else:
+            record(f"Diagram Z11 zoom gate: {apt} aprons & taxiways (11/{x}/{y})", None)
+
+    for apt, (x, y) in (("KSFO", (655, 1585)), ("KABQ", (835, 1621))):
+        z12_layers = parse_tile_layers(decode_cached(diag_path, 12, x, y))
+        missing = [k for k in ("runway_labels", "atc_towers", "hotspots") if not z12_layers.get(k)]
+        z13_leaked = {k: len(z12_layers.get(k, [])) for k in ("gates", "hold_shorts", "taxiway_centerlines") if z12_layers.get(k)}
+        if missing:
+            record(
+                f"Diagram Z12 zoom gate: {apt} labels/towers/hotspots (12/{x}/{y})",
+                f"Missing Z12 layers: {missing}",
+            )
+        elif z13_leaked:
+            record(
+                f"Diagram Z12 zoom gate: {apt} labels/towers/hotspots (12/{x}/{y})",
+                f"Z13 layers leaked into Z12: {z13_leaked}",
+            )
+        else:
+            record(f"Diagram Z12 zoom gate: {apt} labels/towers/hotspots (12/{x}/{y})", None)
+
+    # 2. Z14 full surface assertions across KSFO, KABQ, KORD, KPAO, and Y37
+    ksfo_z14 = parse_tile_layers(decode_cached(diag_path, 14, 2622, 6341))
+    ksfo_28r_z14 = parse_tile_layers(decode_cached(diag_path, 14, 2623, 6342))
+    kabq_z14 = parse_tile_layers(decode_cached(diag_path, 14, 3340, 6487))
+    kabq_twr_z14 = parse_tile_layers(decode_cached(diag_path, 14, 3340, 6486))
+    kord_z14 = parse_tile_layers(decode_cached(diag_path, 14, 4191, 6083))
+    kpao_z14 = parse_tile_layers(decode_cached(diag_path, 14, 2634, 6350))
+    y37_z14 = parse_tile_layers(decode_cached(diag_path, 14, 3741, 5668))
+
+    for label, tile_layers in (
+        ("KSFO 14/2622/6341", ksfo_z14),
+        ("KABQ 14/3340/6487", kabq_z14),
+        ("KORD 14/4191/6083", kord_z14),
+        ("KPAO 14/2634/6350", kpao_z14),
+        ("Y37 14/3741/5668", y37_z14),
+    ):
+        err = _assert_runway_endpoints_and_bearings(tile_layers.get("runways", []), label)
+        if not err:
+            for layer_name, feats in tile_layers.items():
+                for feat in feats:
+                    aid = feat.get("properties", {}).get("airport_id")
+                    if aid == "":
+                        err = f"{label}: empty airport_id == '' in layer {layer_name}"
+                        break
+                if err:
+                    break
+        record(f"Runways endpoints, canonical bearings & non-empty airport_id ({label})", err)
+
+    # KSFO 10L/28R specific runway properties
+    ksfo_10l_28r = next(
+        (
+            f["properties"]
+            for f in ksfo_z14.get("runways", [])
+            if f.get("properties", {}).get("airport_id") == "KSFO" and f.get("properties", {}).get("runway_id") == "10L/28R"
+        ),
+        None,
+    )
+    if not ksfo_10l_28r:
+        record("KSFO 10L/28R runway end2 ILS & displaced threshold (14/2622/6341)", "Runway 10L/28R not found")
+    elif (
+        ksfo_10l_28r.get("end2_label") != "28R"
+        or ksfo_10l_28r.get("end2_has_ils") is not True
+        or ksfo_10l_28r.get("end2_ils_type") != "ILS/DME"
+        or ksfo_10l_28r.get("end2_displaced_thr_ft") != 300
+    ):
+        record(
+            "KSFO 10L/28R runway end2 ILS & displaced threshold (14/2622/6341)",
+            f"Unexpected KSFO 10L/28R properties: {ksfo_10l_28r}",
+        )
+    else:
+        record("KSFO 10L/28R runway end2 ILS & displaced threshold (14/2622/6341)", None)
+
+    # KABQ 08/26 specific runway properties
+    kabq_08_26 = next(
+        (
+            f["properties"]
+            for f in kabq_z14.get("runways", [])
+            if f.get("properties", {}).get("airport_id") == "KABQ" and f.get("properties", {}).get("runway_id") == "08/26"
+        ),
+        None,
+    )
+    if not kabq_08_26:
+        record("KABQ 08/26 runway end1 1000ft displaced threshold (14/3340/6487)", "Runway 08/26 not found")
+    elif kabq_08_26.get("end1_label") != "08" or kabq_08_26.get("end1_displaced_thr_ft") != 1000:
+        record(
+            "KABQ 08/26 runway end1 1000ft displaced threshold (14/3340/6487)",
+            f"Unexpected KABQ 08/26 properties: {kabq_08_26}",
+        )
+    else:
+        record("KABQ 08/26 runway end1 1000ft displaced threshold (14/3340/6487)", None)
+
+    # KSFO 28R runway_labels enrichment
+    ksfo_28r_lbl = next(
+        (
+            f["properties"]
+            for f in ksfo_28r_z14.get("runway_labels", [])
+            if f.get("properties", {}).get("airport_id") == "KSFO" and f.get("properties", {}).get("label") == "28R"
+        ),
+        None,
+    )
+    if not ksfo_28r_lbl:
+        record("KSFO 28R runway_labels ALSF2/rabbit/lighting/VGSI/bearing (14/2623/6342)", "KSFO 28R label not found")
+    elif (
+        ksfo_28r_lbl.get("als_type") != "ALSF2"
+        or ksfo_28r_lbl.get("has_rabbit") is not True
+        or ksfo_28r_lbl.get("centerline_lights") is not True
+        or ksfo_28r_lbl.get("tdz_lights") is not True
+        or not _is_finite_number(ksfo_28r_lbl.get("vgsi_angle"))
+        or not _is_canonical_angle(ksfo_28r_lbl.get("bearing"))
+        or abs(float(ksfo_28r_lbl["bearing"]) - 297.81) >= 0.5
+    ):
+        record(
+            "KSFO 28R runway_labels ALSF2/rabbit/lighting/VGSI/bearing (14/2623/6342)",
+            f"Unexpected KSFO 28R label properties: {ksfo_28r_lbl}",
+        )
+    else:
+        record("KSFO 28R runway_labels ALSF2/rabbit/lighting/VGSI/bearing (14/2623/6342)", None)
+
+    # am_aprons FAA-over-OSM deduplication & coded apron_oper at KSFO/KABQ, plus OSM fallback at KPAO
+    for apt, tile_layers, coord_str in (
+        ("KSFO", ksfo_z14, "14/2622/6341"),
+        ("KABQ", kabq_z14, "14/3340/6487"),
+    ):
+        aprons = [f["properties"] for f in tile_layers.get("am_aprons", []) if f.get("properties", {}).get("airport_id") == apt]
+        osm_dups = [p for p in aprons if p.get("source") == "OSM"]
+        bad_oper = [p for p in aprons if p.get("source") != "AM" or p.get("apron_oper") not in {"2", "5", "7"}]
+        if not aprons:
+            record(f"{apt} am_aprons FAA AM deduplication & apron_oper ({coord_str})", "No aprons found")
+        elif osm_dups or bad_oper:
+            record(
+                f"{apt} am_aprons FAA AM deduplication & apron_oper ({coord_str})",
+                f"osm_dups={osm_dups}, bad_oper={bad_oper}",
+            )
+        else:
+            record(f"{apt} am_aprons FAA AM deduplication & apron_oper ({coord_str})", None)
+
+    kpao_aprons = [f["properties"] for f in kpao_z14.get("am_aprons", []) if f.get("properties", {}).get("airport_id") == "KPAO"]
+    kpao_twys = [f["properties"] for f in kpao_z14.get("am_taxiways", []) if f.get("properties", {}).get("airport_id") == "KPAO"]
+    if not kpao_aprons or not kpao_twys or any(p.get("source") != "OSM" for p in kpao_aprons + kpao_twys):
+        record(
+            "KPAO non-AM OSM apron & taxiway fallback (14/2634/6350)",
+            f"aprons={kpao_aprons}, taxiways={kpao_twys}",
+        )
+    else:
+        record("KPAO non-AM OSM apron & taxiway fallback (14/2634/6350)", None)
+
+    # gates canonical [0.0, 360.0) heading & hold_shorts LineString + facing_deg
+    gates_err = None
+    oriented_gate_count = 0
+    for apt, tile_layers in (("KSFO", ksfo_z14), ("KABQ", kabq_z14), ("KORD", kord_z14)):
+        gates = tile_layers.get("gates", [])
+        if not gates:
+            gates_err = f"{apt}: expected non-empty gates at Z14"
+            break
+        for g in gates:
+            props = g.get("properties", {})
+            if "heading" in props:
+                oriented_gate_count += 1
+                if not _is_canonical_angle(props["heading"]):
+                    gates_err = f"{apt}: non-canonical gate heading={props['heading']!r}"
+                    break
+        if gates_err:
+            break
+    if not gates_err and oriented_gate_count == 0:
+        gates_err = "Expected oriented stands with heading in [0.0, 360.0)"
+    record("Gates stand fusion & canonical [0, 360) headings (KSFO/KABQ/KORD Z14)", gates_err)
+
+    hs_err = None
+    for apt, tile_layers in (
+        ("KSFO", ksfo_z14),
+        ("KABQ", kabq_z14),
+        ("KORD", kord_z14),
+        ("KPAO", kpao_z14),
+        ("Y37", y37_z14),
+    ):
+        bars = tile_layers.get("hold_shorts", [])
+        if not bars:
+            hs_err = f"{apt}: expected non-empty hold_shorts at Z14"
+            break
+        oriented_bars = 0
+        for bar in bars:
+            if bar.get("geometry", {}).get("type") != "LineString":
+                hs_err = f"{apt}: hold_shorts geometry is {bar.get('geometry', {}).get('type')!r}, expected LineString"
+                break
+            props = bar.get("properties", {})
+            if "facing_deg" in props:
+                oriented_bars += 1
+                if not _is_canonical_angle(props["facing_deg"]):
+                    hs_err = f"{apt}: non-canonical facing_deg={props['facing_deg']!r}"
+                    break
+        if not hs_err and oriented_bars == 0:
+            hs_err = f"{apt}: expected hold_shorts with facing_deg in [0.0, 360.0)"
+        if hs_err:
+            break
+    record("Hold-short LineStrings & canonical [0, 360) facing_deg (KSFO/KABQ/KORD/KPAO/Y37 Z14)", hs_err)
+
+    # atc_towers & hotspots assertions (KABQ 207' / 5533', KORD multi-tower, Y37 non-ICAO 0 towers)
+    kabq_twrs = [f["properties"] for f in kabq_twr_z14.get("atc_towers", []) if f.get("properties", {}).get("airport_id") == "KABQ"]
+    if len(kabq_twrs) != 1 or kabq_twrs[0].get("agl_ft") != 207 or kabq_twrs[0].get("amsl_ft") != 5533:
+        record("KABQ fused ATC tower agl_ft=207 & amsl_ft=5533 (14/3340/6486)", f"Got: {kabq_twrs}")
+    else:
+        record("KABQ fused ATC tower agl_ft=207 & amsl_ft=5533 (14/3340/6486)", None)
+
+    kord_twrs = [f["properties"] for f in kord_z14.get("atc_towers", []) if f.get("properties", {}).get("airport_id") == "KORD"]
+    if len(kord_twrs) < 2:
+        record("KORD multi-tower preservation (14/4191/6083)", f"Expected >=2 towers in tile, got {len(kord_twrs)}")
+    else:
+        record("KORD multi-tower preservation (14/4191/6083)", None)
+
+    y37_rwys = [f["properties"] for f in y37_z14.get("runways", []) if f.get("properties", {}).get("airport_id") == "Y37"]
+    y37_twrs = y37_z14.get("atc_towers", [])
+    if len(y37_rwys) < 2 or y37_twrs:
+        record(
+            "Y37 non-ICAO airport_id='Y37' & 0 ATC towers (14/3741/5668)",
+            f"runways={len(y37_rwys)}, towers={y37_twrs}",
+        )
+    else:
+        record("Y37 non-ICAO airport_id='Y37' & 0 ATC towers (14/3741/5668)", None)
+
+    hot_err = None
+    for apt, tile_layers in (("KSFO", ksfo_z14), ("KABQ", kabq_z14), ("KORD", kord_z14)):
+        hots = [f["properties"] for f in tile_layers.get("hotspots", []) if f.get("properties", {}).get("airport_id") == apt]
+        if not hots or any(not str(p.get("hot_id", "")).startswith("HS ") for p in hots):
+            hot_err = f"{apt}: missing or malformed hotspots {hots}"
+            break
+    record("FAA AM_Hotspot polygons & hot_id labels (KSFO/KABQ/KORD Z14)", hot_err)
+
+    # 3. airports_navaids.pmtiles enriched airports & localizers antenna points
+    for z, x, y in ((8, 40, 99), (10, 163, 396)):
+        apt_tile = parse_tile_layers(decode_cached(apt_path, z, x, y))
+        ksfo_apt = next(
+            (f["properties"] for f in apt_tile.get("airports", []) if f.get("properties", {}).get("id") == "KSFO"),
+            None,
+        )
+        if not ksfo_apt:
+            record(f"Enriched KSFO airport properties in airports_navaids ({z}/{x}/{y})", "KSFO not found")
+        elif (
+            not _is_finite_number(ksfo_apt.get("elevation"))
+            or ksfo_apt.get("has_tower") is not True
+            or ksfo_apt.get("icao_id") != "KSFO"
+            or ksfo_apt.get("faa_id") != "SFO"
+            or ksfo_apt.get("beacon_color") != "WG"
+            or not _is_finite_number(ksfo_apt.get("mag_var_deg"))
+        ):
+            record(
+                f"Enriched KSFO airport properties in airports_navaids ({z}/{x}/{y})",
+                f"Unexpected KSFO properties: {ksfo_apt}",
+            )
+        else:
+            record(f"Enriched KSFO airport properties in airports_navaids ({z}/{x}/{y})", None)
+
+        if z == 10:
+            antennas = [
+                f
+                for f in apt_tile.get("localizers", [])
+                if f.get("properties", {}).get("airport") == "KSFO" and f.get("properties", {}).get("part") == "antenna"
+            ]
+            if not antennas or any(
+                f.get("geometry", {}).get("type") != "Point"
+                or not _is_finite_number(f.get("properties", {}).get("loc_lon"))
+                or not _is_finite_number(f.get("properties", {}).get("loc_lat"))
+                or not _is_canonical_angle(f.get("properties", {}).get("true_bearing"))
+                for f in antennas
+            ):
+                record(
+                    "KSFO localizers part='antenna' Point preservation (10/163/396)",
+                    f"Invalid/missing localizer antennas: {antennas}",
+                )
+            else:
+                record("KSFO localizers part='antenna' Point preservation (10/163/396)", None)
+
+    # 4. Archive size guard
+    if not os.path.exists(diag_path):
+        record("Archive size budget guard (<= 38 MiB diagrams, < 105 MiB total)", f"Missing {diag_path}")
+    else:
+        diag_mib = os.path.getsize(diag_path) / MIB
+        total_bytes = sum(
+            os.path.getsize(os.path.join(output_dir, fn))
+            for fn in os.listdir(output_dir)
+            if fn.endswith(".pmtiles") or fn == "airspaces_3d.bin"
+        )
+        total_mib = total_bytes / MIB
+        if diag_mib > MAX_AIRPORT_DIAGRAMS_MIB:
+            record(
+                "Archive size budget guard (<= 38 MiB diagrams, < 105 MiB total)",
+                f"airport_diagrams.pmtiles is {diag_mib:.2f} MiB > {MAX_AIRPORT_DIAGRAMS_MIB:.2f} MiB",
+            )
+        elif total_mib >= MAX_TOTAL_ARCHIVES_MIB:
+            record(
+                "Archive size budget guard (<= 38 MiB diagrams, < 105 MiB total)",
+                f"total archives {total_mib:.2f} MiB >= {MAX_TOTAL_ARCHIVES_MIB:.2f} MiB",
+            )
+        else:
+            record("Archive size budget guard (<= 38 MiB diagrams, < 105 MiB total)", None)
+
+    return results
 
 
 def main():
     # Paths are relative to faa-ais-pmtiles root
     output_dir = "output"
+    tile_cache = {}
+
+    def decode_cached(path, z, x, y):
+        key = (path, z, x, y)
+        if key not in tile_cache:
+            tile_cache[key] = run_decode(path, z, x, y)
+        return tile_cache[key]
 
     checks = [
         {
@@ -144,7 +551,13 @@ def main():
             "x": 10,
             "y": 25,
             "layer": "grid_mora_labels",
-            "matches": {"cell_id": "N36W119", "mora_ft": "16800", "thousands": "16", "hundreds": "8", "is_high": True},
+            "matches": {
+                "cell_id": "N36W119",
+                "mora_ft": "16800",
+                "thousands": "16",
+                "hundreds": "8",
+                "is_high": True,
+            },
         },
         {
             "name": "VFR Waypoint VPAAQ in vfr at Z8",
@@ -229,7 +642,7 @@ def main():
             failed = True
             continue
 
-        tile_json = run_decode(path, check["z"], check["x"], check["y"])
+        tile_json = decode_cached(path, check["z"], check["x"], check["y"])
         found = check_feature_in_tile(tile_json, check["layer"], check["matches"])
         expect_absent = bool(check.get("expect_absent", False))
         if (not expect_absent and found) or (expect_absent and not found):
@@ -240,6 +653,13 @@ def main():
                 f"FAILED: {check['name']} - Feature matching {check['matches']} "
                 f"{status_word} in tile {check['z']}/{check['x']}/{check['y']}"
             )
+            failed = True
+
+    for name, err in _run_surface_and_enrichment_checks(output_dir, decode_cached):
+        if err is None:
+            print(f"PASSED: {name}")
+        else:
+            print(f"FAILED: {name} - {err}")
             failed = True
 
     if failed:

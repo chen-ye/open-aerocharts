@@ -6,6 +6,7 @@ Enriches airport data with metadata from NASR (fuel, tower, FAR 139 status).
 """
 
 import json
+import math
 import os
 import sys
 from collections import defaultdict
@@ -16,11 +17,39 @@ from cifparse import CIFP
 from src.common.utils import haversine, parse_altitude, save_fgb, unwrap_coordinates
 from src.nasr import fetch as nasr
 from src.nasr.enrichment import merge_chart_strings
+from src.nasr.facilities import VALID_BEACON_COLORS, _normalize_heading
 from src.runways.geometry import (
     calculate_destination,
     create_runway_poly,
     get_opposite_runway_id,
 )
+
+
+def _parse_finite_float(value: object) -> float | None:
+    if value is None or isinstance(value, bool):
+        return None
+    if isinstance(value, str):
+        text = value.strip()
+        if not text:
+            return None
+        try:
+            num = float(text)
+        except ValueError:
+            return None
+    else:
+        try:
+            num = float(value)
+        except TypeError, ValueError:
+            return None
+    return num if math.isfinite(num) else None
+
+
+def _first_finite_float(*values: object) -> float | None:
+    for value in values:
+        num = _parse_finite_float(value)
+        if num is not None:
+            return num
+    return None
 
 
 def load_nasr_metadata():
@@ -288,9 +317,12 @@ def build_airport_features(
                 "usage": p.get("usage"),
                 "longest_runway": int(p.get("longest") or 0),
                 "is_ifr": bool(p.get("is_ifr")),
+                "mag_var": _parse_finite_float(p.get("mag_var")),
             }
         else:
             existing["is_ifr"] = existing["is_ifr"] or bool(p.get("is_ifr"))
+            if existing["mag_var"] is None:
+                existing["mag_var"] = _parse_finite_float(p.get("mag_var"))
 
     cifp_heliport_records: dict[str, dict] = {}
     for h in cifp_heliports:
@@ -311,9 +343,12 @@ def build_airport_features(
                 "elevation": float(p.get("elevation") or 0.0),
                 "usage": p.get("usage"),
                 "is_ifr": bool(p.get("is_ifr")),
+                "mag_var": _parse_finite_float(p.get("mag_var")),
             }
         else:
             existing["is_ifr"] = existing["is_ifr"] or bool(p.get("is_ifr"))
+            if existing["mag_var"] is None:
+                existing["mag_var"] = _parse_finite_float(p.get("mag_var"))
 
     airport_features_dict: dict[str, geojson.Feature] = {}
     fixes: dict[str, tuple[float, float, float]] = {}
@@ -335,18 +370,26 @@ def build_airport_features(
         has_tower: bool,
         far_139: str,
         frequencies: list[dict] | None = None,
+        icao_id: str | None = None,
+        faa_id: str | None = None,
+        tower_type: str | None = None,
+        mag_var_deg: float | None = None,
+        beacon_color: str | None = None,
     ) -> None:
+        elev_parsed = _parse_finite_float(elev)
+        elev_num = round(elev_parsed, 1) if elev_parsed is not None else 0.0
+        far_139_clean = (far_139 or "").strip()
         rank = compute_airport_rank(
             ident=ident,
             facility_type=fac_type,
             facility_use=facility_use,
             longest_runway=longest_runway,
             has_tower=has_tower,
-            far_139=far_139,
+            far_139=far_139_clean,
             is_ifr=is_ifr,
             is_military=is_military,
         )
-        properties = {
+        properties: dict = {
             "id": ident,
             "name": name,
             "type": "airport",
@@ -356,17 +399,36 @@ def build_airport_features(
             "is_ifr": is_ifr,
             "longest_runway": longest_runway,
             "has_fuel": has_fuel,
+            "has_tower": bool(has_tower),
+            "elevation": elev_num,
             "rank": rank,
         }
+        icao_clean = (icao_id or "").strip()
+        if icao_clean:
+            properties["icao_id"] = icao_clean
+        faa_clean = (faa_id or "").strip()
+        if faa_clean:
+            properties["faa_id"] = faa_clean
+        tower_type_clean = (tower_type or "").strip().upper()
+        if tower_type_clean:
+            properties["tower_type"] = tower_type_clean
+        if far_139_clean:
+            properties["far_139"] = far_139_clean
+        mag_var_val = _parse_finite_float(mag_var_deg)
+        if mag_var_val is not None:
+            properties["mag_var_deg"] = round(mag_var_val, 2)
+        beacon_clean = (beacon_color or "").strip().upper()
+        if beacon_clean in VALID_BEACON_COLORS:
+            properties["beacon_color"] = beacon_clean
         if frequencies:
             properties["frequencies"] = json.dumps(frequencies, separators=(",", ":"))
         feat = geojson.Feature(
-            geometry=geojson.Point((lon, lat, elev)),
+            geometry=geojson.Point((lon, lat, elev_num)),
             properties=properties,
             tippecanoe={"minzoom": RANK_MINZOOM[rank]},
         )
         airport_features_dict[ident] = feat
-        fixes[ident] = (lon, lat, elev)
+        fixes[ident] = (lon, lat, elev_num)
 
     for fac in nasr_facilities:
         ident = (fac.get("id") or "").strip()
@@ -378,14 +440,13 @@ def build_airport_features(
             alias = (fac.get(alias_key) or "").strip()
             if alias:
                 seen_nasr_ids.add(alias)
-        elev = float(fac.get("elevation") or 0.0)
+        elev_val = _first_finite_float(fac.get("elevation"))
+        elev = elev_val if elev_val is not None else 0.0
+        cifp_rec = cifp_airport_records.get(ident) or cifp_heliport_records.get(ident) or {}
         is_ifr = bool((cifp_airport_records.get(ident) or {}).get("is_ifr") or (cifp_heliport_records.get(ident) or {}).get("is_ifr"))
-        fac_meta = (
-            airport_metadata.get(ident)
-            or airport_metadata.get((fac.get("arpt_id") or "").strip())
-            or airport_metadata.get((fac.get("icao_id") or "").strip())
-            or {}
-        )
+        arpt_id = (fac.get("arpt_id") or "").strip()
+        icao_id = (fac.get("icao_id") or "").strip()
+        fac_meta = airport_metadata.get(ident) or airport_metadata.get(arpt_id) or airport_metadata.get(icao_id) or {}
         _add_feature(
             ident=ident,
             name=fac.get("name"),
@@ -400,8 +461,13 @@ def build_airport_features(
             longest_runway=int(fac.get("longest_runway") or 0),
             has_fuel=bool(fac.get("has_fuel")),
             has_tower=bool(fac.get("has_tower")),
-            far_139=str(fac.get("far_139") or ""),
+            far_139=str(fac.get("far_139") or fac_meta.get("far_139") or ""),
             frequencies=fac.get("frequencies") or fac_meta.get("frequencies"),
+            icao_id=icao_id or (fac_meta.get("icao_id") or "").strip() or None,
+            faa_id=arpt_id or (fac_meta.get("arpt_id") or "").strip() or None,
+            tower_type=(fac.get("tower_type") or "").strip() or (fac_meta.get("tower_type") or "").strip() or None,
+            mag_var_deg=_first_finite_float(fac.get("mag_var_deg"), fac_meta.get("mag_var_deg"), cifp_rec.get("mag_var")),
+            beacon_color=fac.get("beacon_color") or fac_meta.get("beacon_color"),
         )
 
     for ident, rec in cifp_airport_records.items():
@@ -439,6 +505,11 @@ def build_airport_features(
             has_tower=bool(meta.get("has_tower", False)),
             far_139=str(meta.get("far_139", "")),
             frequencies=meta.get("frequencies"),
+            icao_id=(meta.get("icao_id") or "").strip() or None,
+            faa_id=(meta.get("arpt_id") or "").strip() or None,
+            tower_type=(meta.get("tower_type") or "").strip() or None,
+            mag_var_deg=_first_finite_float(meta.get("mag_var_deg"), rec.get("mag_var")),
+            beacon_color=meta.get("beacon_color"),
         )
 
     for ident, rec in cifp_heliport_records.items():
@@ -466,6 +537,11 @@ def build_airport_features(
             has_tower=bool(meta.get("has_tower", False)),
             far_139=str(meta.get("far_139", "")),
             frequencies=meta.get("frequencies"),
+            icao_id=(meta.get("icao_id") or "").strip() or None,
+            faa_id=(meta.get("arpt_id") or "").strip() or None,
+            tower_type=(meta.get("tower_type") or "").strip() or None,
+            mag_var_deg=_first_finite_float(meta.get("mag_var_deg"), rec.get("mag_var")),
+            beacon_color=meta.get("beacon_color"),
         )
 
     return airport_features_dict, fixes
@@ -1034,21 +1110,49 @@ def build_pmtiles_fgb(cifp_path):
         if hasattr(loc, "has_primary") and not loc.has_primary():
             continue
         p = loc.primary.to_dict()
-        lat, lon = p.get("loc_lat"), p.get("loc_lon")
+        lat = _parse_finite_float(p.get("loc_lat"))
+        lon = _parse_finite_float(p.get("loc_lon"))
         if lat is not None and lon is not None:
-            elev = float(p.get("gs_elevation") or 0.0)
+            gs_elev = _parse_finite_float(p.get("gs_elevation"))
+            elev = gs_elev if gs_elev is not None else 0.0
+            gs_lat = _parse_finite_float(p.get("gs_lat"))
+            gs_lon = _parse_finite_float(p.get("gs_lon"))
+            loc_bearing = _parse_finite_float(p.get("loc_bearing"))
+            true_bearing = None
+            if loc_bearing is not None:
+                if p.get("true"):
+                    true_bearing = _normalize_heading(loc_bearing, 2)
+                else:
+                    apt_id = (p.get("airport_id") or "").strip()
+                    apt_feat = airport_features_dict.get(apt_id)
+                    apt_mag_var = apt_feat["properties"].get("mag_var_deg") if apt_feat else None
+                    mag_var = _first_finite_float(p.get("mag_var"), apt_mag_var)
+                    if mag_var is not None:
+                        true_bearing = _normalize_heading(loc_bearing + mag_var, 2)
+            props: dict = {
+                "airport": p.get("airport_id"),
+                "runway": p.get("runway_id"),
+                "ident": p.get("loc_id"),
+                "frequency": p.get("frequency"),
+                "bearing": p.get("loc_bearing"),
+                "type": "localizer",
+                "part": "antenna",
+                "loc_lon": lon,
+                "loc_lat": lat,
+                "rank": 5,
+            }
+            if gs_lon is not None:
+                props["gs_lon"] = gs_lon
+            if gs_lat is not None:
+                props["gs_lat"] = gs_lat
+            if true_bearing is not None:
+                props["true_bearing"] = true_bearing
+            if gs_elev is not None:
+                props["elevation_ft"] = gs_elev
             loc_features.append(
                 geojson.Feature(
                     geometry=geojson.Point((lon, lat, elev)),
-                    properties={
-                        "airport": p.get("airport_id"),
-                        "runway": p.get("runway_id"),
-                        "ident": p.get("loc_id"),
-                        "frequency": p.get("frequency"),
-                        "bearing": p.get("loc_bearing"),
-                        "type": "localizer",
-                        "rank": 5,
-                    },
+                    properties=props,
                 )
             )
 

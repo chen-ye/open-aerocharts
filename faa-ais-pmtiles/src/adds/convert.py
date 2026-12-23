@@ -573,13 +573,20 @@ def convert_am_runways(
             continue
 
         # SURFACE: 1=paved, 2=unpaved, etc.
-        # RWY_OPER: 1=closed, 2=open
+        # RWY_OPER: 1=closed, 2=open, 4=other
+        faa_id = (raw.get("FAA_ID") or "").strip()
+        icao_id = (raw.get("ICAO_ID") or "").strip()
+        airport_id = icao_id if icao_id else faa_id
+        if not airport_id:
+            continue
+
         features.append(
             geojson.Feature(
                 geometry=geom,
                 properties={
-                    "faa_id": (raw.get("FAA_ID") or "").strip(),
-                    "icao_id": (raw.get("ICAO_ID") or "").strip(),
+                    "airport_id": airport_id,
+                    "faa_id": faa_id,
+                    "icao_id": icao_id,
                     "rwy_id": (raw.get("RWY_ID") or "").strip(),
                     "surface": (raw.get("SURFACE") or "").strip(),
                     "rwy_oper": (raw.get("RWY_OPER") or "").strip(),
@@ -627,12 +634,19 @@ def convert_am_taxiways(
         if geom is None:
             continue
 
+        faa_id = (raw.get("FAA_ID") or "").strip()
+        icao_id = (raw.get("ICAO_ID") or "").strip()
+        airport_id = icao_id if icao_id else faa_id
+        if not airport_id:
+            continue
+
         features.append(
             geojson.Feature(
                 geometry=geom,
                 properties={
-                    "faa_id": (raw.get("FAA_ID") or "").strip(),
-                    "icao_id": (raw.get("ICAO_ID") or "").strip(),
+                    "airport_id": airport_id,
+                    "faa_id": faa_id,
+                    "icao_id": icao_id,
                     "designator": (raw.get("DESIGNATOR") or "").strip(),
                     "surface": (raw.get("SURFACE") or "").strip(),
                     "twy_oper": (raw.get("TWY_OPER") or "").strip(),

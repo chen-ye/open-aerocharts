@@ -1,4 +1,5 @@
 import io
+import math
 import os
 import sys
 import tempfile
@@ -19,6 +20,7 @@ from src.nasr.enrichment import (
     parse_nasr_frequencies,
     parse_nasr_navaids_csvs,
 )
+from src.nasr.facilities import parse_nasr_facilities, parse_nasr_runway_details
 
 
 class _DummyPrimary:
@@ -315,6 +317,7 @@ class TestNasrFetchEnrichment(unittest.TestCase):
                 self.assertEqual(nasr_fetch.load_nasr_navaids(), [])
                 self.assertEqual(nasr_fetch.load_nasr_fix_charts(), {"by_key": {}, "by_id": {}})
                 self.assertEqual(nasr_fetch.load_nasr_airway_mcas(), {})
+                self.assertEqual(nasr_fetch.load_nasr_runways(), {})
 
                 with (
                     patch("src.nasr.fetch.find_latest_csv_zip_url", return_value=("https://example.test/nasr.zip", "2026-10-29")),
@@ -355,7 +358,12 @@ class TestNasrFetchEnrichment(unittest.TestCase):
                     self.assertEqual(mock_get.call_count, 1)
 
                     # Removing any new cache file forces re-download
-                    for path in ("data/nasr_navaids.json", "data/nasr_fix_charts.json", "data/nasr_airway_mcas.json"):
+                    for path in (
+                        "data/nasr_navaids.json",
+                        "data/nasr_fix_charts.json",
+                        "data/nasr_airway_mcas.json",
+                        "data/nasr_runways.json",
+                    ):
                         expected_calls = mock_get.call_count + 1
                         os.remove(path)
                         nasr_fetch.get_airport_metadata()
@@ -695,6 +703,418 @@ class TestCifpConvertEnrichmentWiring(unittest.TestCase):
                 v99_seg = awy_gdf[awy_gdf["airway"] == "V99"].iloc[0]
                 self.assertEqual(v99_seg["mca"], 14000)
                 self.assertEqual(v99_seg["mca_info"], "14000 ft E BND @ REBAS")
+            finally:
+                os.chdir(orig_cwd)
+
+
+class TestNasrWave2RunwayAndAirportEnrichment(unittest.TestCase):
+    def test_parse_nasr_facilities_extracts_tower_mag_var_and_genuine_beacon_colors(self) -> None:
+        base_csv = "\n".join(
+            [
+                "SITE_NO,SITE_TYPE_CODE,ARPT_ID,ICAO_ID,ARPT_NAME,OWNERSHIP_TYPE_CODE,FACILITY_USE_CODE,LAT_DECIMAL,LONG_DECIMAL,ELEV,ARPT_STATUS,FAR_139_TYPE_CODE,FUEL_TYPES,TWR_TYPE_CODE,MAG_VARN,MAG_HEMIS,BCN_LENS_COLOR",
+                "02187.,A,SFO,KSFO,SAN FRANCISCO INTL,PU,PU,37.6188,-122.3754,13.1,O,I E,100LL,ATCT,14,E,WG",
+                "04508.,A,ORD,KORD,CHICAGO OHARE,PU,PU,41.9769,-87.9081,680,O,I E,A,ATCT-TRACON,3,W,WGY",
+                "00001.,A,Y37,,NON ICAO FIELD,PU,PU,45.0000,-100.0000,1200,O,,,NON-ATCT,0,,WY",
+                "00002.,A,BCN1,,SWG BEACON,PU,PU,40.0000,-90.0000,,O,,,,10,E,SWG",
+                "00003.,A,BCN2,,NO BEACON,PU,PU,40.1000,-90.1000,bad,O,,,,5,,N",
+                "00004.,A,BCN3,,BLANK BEACON,PU,PU,40.2000,-90.2000,50,O,,,ATCT-A/C,abc,E,",
+                "00005.,A,BCN4,,GREEN BEACON,PU,PU,40.3000,-90.3000,55,O,,, ,7,W,G",
+            ]
+        )
+
+        facs, meta = parse_nasr_facilities(io.StringIO(base_csv))
+        by_id = {f["id"]: f for f in facs}
+
+        sfo = by_id["KSFO"]
+        self.assertEqual(sfo["arpt_id"], "SFO")
+        self.assertEqual(sfo["icao_id"], "KSFO")
+        self.assertEqual(sfo["elevation"], 13.1)
+        self.assertEqual(sfo["tower_type"], "ATCT")
+        self.assertTrue(sfo["has_tower"])
+        self.assertEqual(sfo["far_139"], "I E")
+        self.assertEqual(sfo["mag_var_deg"], 14.0)
+        self.assertEqual(sfo["beacon_color"], "WG")
+        self.assertEqual(meta["SFO"]["beacon_color"], "WG")
+        self.assertEqual(meta["KSFO"]["mag_var_deg"], 14.0)
+        self.assertEqual(meta["KSFO"]["tower_type"], "ATCT")
+
+        ord_fac = by_id["KORD"]
+        self.assertEqual(ord_fac["tower_type"], "ATCT-TRACON")
+        self.assertTrue(ord_fac["has_tower"])
+        self.assertEqual(ord_fac["mag_var_deg"], -3.0)
+        self.assertEqual(ord_fac["beacon_color"], "WGY")
+
+        y37 = by_id["Y37"]
+        self.assertFalse(y37["has_tower"])
+        self.assertEqual(y37["tower_type"], "NON-ATCT")
+        self.assertEqual(y37["mag_var_deg"], 0.0)
+        self.assertEqual(y37["beacon_color"], "WY")
+
+        self.assertEqual(by_id["BCN1"]["elevation"], 0.0)
+        self.assertEqual(by_id["BCN1"]["beacon_color"], "SWG")
+        self.assertNotIn("tower_type", by_id["BCN1"])
+        self.assertFalse(by_id["BCN1"]["has_tower"])
+
+        self.assertEqual(by_id["BCN2"]["elevation"], 0.0)
+        self.assertNotIn("mag_var_deg", by_id["BCN2"])
+        self.assertNotIn("beacon_color", by_id["BCN2"])
+
+        self.assertNotIn("mag_var_deg", by_id["BCN3"])
+        self.assertNotIn("beacon_color", by_id["BCN3"])
+        self.assertTrue(by_id["BCN3"]["has_tower"])
+        self.assertEqual(by_id["BCN3"]["tower_type"], "ATCT-A/C")
+
+        self.assertEqual(by_id["BCN4"]["beacon_color"], "G")
+        self.assertEqual(by_id["BCN4"]["mag_var_deg"], -7.0)
+        self.assertFalse(by_id["BCN4"]["has_tower"])
+
+    def test_parse_nasr_runway_details_exact_columns_geodesic_and_wrap(self) -> None:
+        rwy_csv = "\n".join(
+            [
+                "SITE_NO,SITE_TYPE_CODE,ARPT_ID,RWY_ID,RWY_LEN,RWY_WIDTH,SURFACE_TYPE_CODE,RWY_LGT_CODE",
+                "02187.,A,SFO,10L/28R,11870,200,ASPH,HIGH",
+                "00001.,A,Y37,18/36,4200,75,CONC,MED",
+                "00002.,A,LGT,01/19,3000,60,TURF,LOW",
+                "00003.,A,PER,04/22,2500,50,GRVL,PERI",
+                "00004.,A,NST,09/27,2000,40,DIRT,NSTD",
+                "00005.,A,NON,05/23,1800,35,ASPH,NONE",
+                "00006.,A,CLR,06/24,1500,30,TURF,N",
+                "00007.,A,EMP,07/25,,, ,",
+                "99999.,A,CLD,01/19,5000,100,ASPH,HIGH",
+            ]
+        )
+        rwy_end_csv = "\n".join(
+            [
+                "SITE_NO,SITE_TYPE_CODE,ARPT_ID,RWY_ID,RWY_END_ID,TRUE_ALIGNMENT,ILS_TYPE,RWY_MARKING_TYPE_CODE,LAT_DECIMAL,LONG_DECIMAL,RWY_END_ELEV,VISUAL_GLIDE_PATH_ANGLE,LAT_DISPLACED_THR_DECIMAL,LONG_DISPLACED_THR_DECIMAL,DISPLACED_THR_LEN,TDZ_ELEV,VGSI_CODE,APCH_LGT_SYSTEM_CODE,RWY_END_LGTS_FLAG,CNTRLN_LGTS_AVBL_FLAG,TDZ_LGT_AVBL_FLAG,LAHSO_ALD,RWY_END_INTERSECT_LAHSO,LAT_LAHSO_DECIMAL,LONG_LAHSO_DECIMAL",
+                "02187.,A,SFO,10L/28R,10L,118,,PIR,37.62873872,-122.39339186,5.5,3,,,0,0,P4L,MALSF,Y,Y,N,,,,",
+                "02187.,A,SFO,10L/28R,28R,298,ILS/DME,PIR,37.61353361,-122.35714111,13,3.0,37.61391813,-122.35805769,300,12.9,P4L,ALSF2,N,Y,Y,9610,01L/19R,37.6160,-122.3650",
+                "00001.,A,Y37,18/36,36,359.999,,NPI,45.0000,-100.0000,1200,0,45.0010,-100.0000,0,,P2L,MALSR,Y,N,N,,,,",
+                "00001.,A,Y37,18/36,18,180.001,,NSTD,45.0120,-100.0000,1205,bad,,, , , , ,N,N,N,,,,",
+                "99999.,A,CLD,01/19,01,010,ILS,PIR,40.0,-90.0,500,3.0,,,0,500,P4L,ALSF2,Y,Y,Y,,,,",
+            ]
+        )
+        apt_id_by_site = {
+            ("02187.", "A"): "KSFO",
+            ("00001.", "A"): "Y37",
+            ("00002.", "A"): "KLGT",
+            ("00003.", "A"): "KPER",
+            ("00004.", "A"): "KNST",
+            ("00005.", "A"): "KNON",
+            ("00006.", "A"): "KCLR",
+            ("00007.", "A"): "KEMP",
+        }
+
+        data = parse_nasr_runway_details(io.StringIO(rwy_csv), io.StringIO(rwy_end_csv), apt_id_by_site)
+        self.assertNotIn("CLD", data)
+
+        sfo = data["KSFO"]
+        self.assertEqual(sfo["faa_id"], "SFO")
+        self.assertEqual(sfo["icao_id"], "KSFO")
+        self.assertEqual(
+            sfo["runways"]["10L/28R"],
+            {
+                "rwy_id": "10L/28R",
+                "length_ft": 11870,
+                "width_ft": 200,
+                "surface_code": "ASPH",
+                "edge_lights": "HIRL",
+            },
+        )
+        self.assertEqual(data["Y37"]["runways"]["18/36"]["edge_lights"], "MIRL")
+        self.assertEqual(data["KLGT"]["runways"]["01/19"]["edge_lights"], "LIRL")
+        self.assertEqual(data["KPER"]["runways"]["04/22"]["edge_lights"], "PERI")
+        self.assertEqual(data["KNST"]["runways"]["09/27"]["edge_lights"], "PERI")
+        self.assertEqual(data["KNON"]["runways"]["05/23"]["edge_lights"], "none")
+        self.assertEqual(data["KCLR"]["runways"]["06/24"]["edge_lights"], "none")
+        self.assertEqual(data["KEMP"]["runways"]["07/25"], {"rwy_id": "07/25", "edge_lights": "none"})
+
+        end_10l = sfo["ends"]["10L"]
+        self.assertEqual(end_10l["als_type"], "MALSF")
+        self.assertFalse(end_10l["has_rabbit"])
+        self.assertTrue(end_10l["reil"])
+        self.assertTrue(end_10l["centerline_lights"])
+        self.assertFalse(end_10l["tdz_lights"])
+        self.assertEqual(end_10l["tdze_ft"], 0.0)
+        self.assertNotIn("ils_type", end_10l)
+        self.assertEqual(end_10l["thr_lat"], end_10l["end_lat"])
+        self.assertEqual(end_10l["thr_lon"], end_10l["end_lon"])
+        self.assertAlmostEqual(end_10l["true_alignment"], 117.79, delta=0.05)
+
+        end_28r = sfo["ends"]["28R"]
+        self.assertEqual(end_28r["marking_type"], "PIR")
+        self.assertEqual(end_28r["ils_type"], "ILS/DME")
+        self.assertEqual(end_28r["vgsi"], "P4L")
+        self.assertEqual(end_28r["vgsi_angle"], 3.0)
+        self.assertEqual(end_28r["als_type"], "ALSF2")
+        self.assertTrue(end_28r["has_rabbit"])
+        self.assertFalse(end_28r["reil"])
+        self.assertTrue(end_28r["centerline_lights"])
+        self.assertTrue(end_28r["tdz_lights"])
+        self.assertEqual(end_28r["displaced_thr_ft"], 300)
+        self.assertEqual(end_28r["thr_lat"], 37.61391813)
+        self.assertEqual(end_28r["thr_lon"], -122.35805769)
+        self.assertEqual(end_28r["lahso_lat"], 37.616)
+        self.assertEqual(end_28r["lahso_lon"], -122.365)
+        self.assertEqual(end_28r["lahso_ald_ft"], 9610)
+        self.assertEqual(end_28r["lahso_rwy"], "01L/19R")
+        self.assertEqual(end_28r["tdze_ft"], 12.9)
+        self.assertAlmostEqual(end_28r["true_alignment"], 297.81, delta=0.05)
+
+        y37 = data["Y37"]
+        self.assertNotIn("icao_id", y37)
+        end_36 = y37["ends"]["36"]
+        self.assertEqual(end_36["true_alignment"], 0.0)
+        self.assertEqual(end_36["als_type"], "MALSR")
+        self.assertTrue(end_36["has_rabbit"])
+        # displaced_thr_ft == 0 must fall back to end_lat/end_lon even if displaced coords exist
+        self.assertEqual(end_36["thr_lat"], 45.0)
+        self.assertEqual(end_36["tdze_ft"], 1200.0)
+        self.assertNotIn("vgsi_angle", end_36)
+
+        end_18 = y37["ends"]["18"]
+        self.assertEqual(end_18["marking_type"], "NONE")
+        self.assertEqual(end_18["als_type"], "NONE")
+        self.assertEqual(end_18["vgsi"], "NONE")
+        self.assertEqual(end_18["true_alignment"], 180.0)
+        self.assertNotIn("vgsi_angle", end_18)
+
+    def test_fetch_zip_parses_apt_rwy_end_and_sets_icao_id(self) -> None:
+        zip_buf = io.BytesIO()
+        with zipfile.ZipFile(zip_buf, "w") as z:
+            z.writestr(
+                "APT_BASE.csv",
+                "\n".join(
+                    [
+                        "SITE_NO,SITE_TYPE_CODE,ARPT_ID,ICAO_ID,ARPT_NAME,OWNERSHIP_TYPE_CODE,FACILITY_USE_CODE,LAT_DECIMAL,LONG_DECIMAL,ELEV,ARPT_STATUS,FAR_139_TYPE_CODE,FUEL_TYPES,TWR_TYPE_CODE,MAG_VARN,MAG_HEMIS,BCN_LENS_COLOR",
+                        "001,A,PAJN,PAJN,JUNEAU,PU,PU,58.35,-134.57,25,O,I B,100LL,ATCT,18,E,WG",
+                        "002,A,CLSD,,CLOSED,PU,PU,40.0,-90.0,10,CI,,,NON-ATCT,,,",
+                    ]
+                ),
+            )
+            z.writestr(
+                "APT_RWY.csv",
+                "\n".join(
+                    [
+                        "SITE_NO,SITE_TYPE_CODE,ARPT_ID,RWY_ID,RWY_LEN,RWY_WIDTH,SURFACE_TYPE_CODE,RWY_LGT_CODE",
+                        "001,A,PAJN,08/26,8857,150,ASPH,HIGH",
+                        "002,A,CLSD,01/19,3000,60,TURF,LOW",
+                    ]
+                ),
+            )
+            z.writestr(
+                "APT_RWY_END.csv",
+                "\n".join(
+                    [
+                        "SITE_NO,SITE_TYPE_CODE,ARPT_ID,RWY_ID,RWY_END_ID,TRUE_ALIGNMENT,ILS_TYPE,RWY_MARKING_TYPE_CODE,LAT_DECIMAL,LONG_DECIMAL,RWY_END_ELEV,VISUAL_GLIDE_PATH_ANGLE,LAT_DISPLACED_THR_DECIMAL,LONG_DISPLACED_THR_DECIMAL,DISPLACED_THR_LEN,TDZ_ELEV,VGSI_CODE,APCH_LGT_SYSTEM_CODE,RWY_END_LGTS_FLAG,CNTRLN_LGTS_AVBL_FLAG,TDZ_LGT_AVBL_FLAG",
+                        "001,A,PAJN,08/26,08,080,LDA/DME,PIR,58.354,-134.595,21,3.0,,,0,22,P4L,MALSR,Y,N,N",
+                        "001,A,PAJN,08/26,26,260,,NPI,58.355,-134.550,25,3.0,,,0,24,P4L,,Y,N,N",
+                    ]
+                ),
+            )
+
+        mock_resp = MagicMock()
+        mock_resp.content = zip_buf.getvalue()
+        mock_resp.raise_for_status = MagicMock()
+
+        orig_cwd = os.getcwd()
+        with tempfile.TemporaryDirectory() as tmpdir:
+            try:
+                os.chdir(tmpdir)
+                with (
+                    patch("src.nasr.fetch.find_latest_csv_zip_url", return_value=("https://example.test/nasr.zip", "2026-11-26")),
+                    patch("src.nasr.fetch.requests.get", return_value=mock_resp),
+                ):
+                    nasr_fetch.get_airport_metadata()
+                    runways = nasr_fetch.load_nasr_runways()
+                    self.assertIn("PAJN", runways)
+                    self.assertNotIn("CLSD", runways)
+                    self.assertEqual(runways["PAJN"]["icao_id"], "PAJN")
+                    self.assertEqual(runways["PAJN"]["ends"]["08"]["als_type"], "MALSR")
+                    self.assertTrue(runways["PAJN"]["ends"]["08"]["has_rabbit"])
+                    self.assertEqual(runways["PAJN"]["ends"]["08"]["ils_type"], "LDA/DME")
+            finally:
+                os.chdir(orig_cwd)
+
+    def test_build_airport_features_and_localizers_enrichment(self) -> None:
+        nasr_facilities = [
+            {
+                "id": "KSFO",
+                "arpt_id": "SFO",
+                "icao_id": "KSFO",
+                "name": "SAN FRANCISCO INTL",
+                "lat": 37.6188,
+                "lon": -122.3754,
+                "elevation": 13.14,
+                "facility_use": "PU",
+                "longest_runway": 11870,
+                "surface": "H",
+                "facility_type": "civil_hard",
+                "is_military": False,
+                "has_fuel": True,
+                "has_tower": True,
+                "tower_type": "ATCT",
+                "far_139": "I E",
+                "mag_var_deg": 14.0,
+                "beacon_color": "WG",
+            },
+            {
+                "id": "ZERO",
+                "arpt_id": "ZERO",
+                "icao_id": "",
+                "name": "ZERO MAG VAR",
+                "lat": 40.0,
+                "lon": -90.0,
+                "elevation": None,
+                "facility_use": "PU",
+                "longest_runway": 3000,
+                "surface": "H",
+                "facility_type": "civil_hard",
+                "is_military": False,
+                "has_fuel": False,
+                "has_tower": False,
+                "tower_type": "NON-ATCT",
+                "far_139": "",
+                "mag_var_deg": 0.0,
+                "beacon_color": "CG",
+            },
+        ]
+        cifp_airports = [
+            _DummyCifpRecord(
+                {
+                    "airport_id": "ZERO",
+                    "airport_name": "ZERO MAG VAR",
+                    "lat": 40.0,
+                    "lon": -90.0,
+                    "elevation": 500.0,
+                    "longest_surface": "H",
+                    "usage": "C",
+                    "longest": 3000,
+                    "is_ifr": False,
+                    "mag_var": -5.0,
+                }
+            ),
+            _DummyCifpRecord(
+                {
+                    "airport_id": "KCIF",
+                    "airport_name": "CIFP FALLBACK",
+                    "lat": 35.0,
+                    "lon": -106.0,
+                    "elevation": 5354.9,
+                    "longest_surface": "H",
+                    "usage": "C",
+                    "longest": 10000,
+                    "is_ifr": True,
+                    "mag_var": 11.2,
+                }
+            ),
+        ]
+
+        feats, _ = build_airport_features(cifp_airports, [], nasr_facilities, {})
+        sfo_props = feats["KSFO"]["properties"]
+        self.assertEqual(sfo_props["elevation"], 13.1)
+        self.assertTrue(sfo_props["has_tower"])
+        self.assertEqual(sfo_props["icao_id"], "KSFO")
+        self.assertEqual(sfo_props["faa_id"], "SFO")
+        self.assertEqual(sfo_props["tower_type"], "ATCT")
+        self.assertEqual(sfo_props["far_139"], "I E")
+        self.assertEqual(sfo_props["mag_var_deg"], 14.0)
+        self.assertEqual(sfo_props["beacon_color"], "WG")
+
+        zero_props = feats["ZERO"]["properties"]
+        self.assertEqual(zero_props["elevation"], 0.0)
+        self.assertIs(zero_props["has_tower"], False)
+        self.assertNotIn("icao_id", zero_props)
+        self.assertEqual(zero_props["faa_id"], "ZERO")
+        self.assertNotIn("far_139", zero_props)
+        self.assertEqual(zero_props["mag_var_deg"], 0.0)
+        self.assertNotIn("beacon_color", zero_props)
+
+        cifp_props = feats["KCIF"]["properties"]
+        self.assertEqual(cifp_props["mag_var_deg"], 11.2)
+        self.assertIs(cifp_props["has_tower"], False)
+        self.assertNotIn("beacon_color", cifp_props)
+
+        mock_cifp = MagicMock()
+        mock_cifp.get_airports.return_value = cifp_airports
+        mock_cifp.get_heliports.return_value = []
+        mock_cifp.get_vhf_navaids.return_value = []
+        mock_cifp.get_ndb_navaids.return_value = []
+        mock_cifp.get_enroute_waypoints.return_value = []
+        mock_cifp.get_terminal_waypoints.return_value = []
+        mock_cifp.get_procedures.return_value = []
+        mock_cifp.get_airway_points.return_value = []
+        mock_cifp.get_runways.return_value = []
+        mock_cifp.get_moras.return_value = []
+        mock_cifp.get_loc_gss.return_value = [
+            _DummyCifpRecord(
+                {
+                    "airport_id": "KSFO",
+                    "runway_id": "RW28R",
+                    "loc_id": "ISFO",
+                    "frequency": 111.7,
+                    "loc_lat": 37.6295,
+                    "loc_lon": -122.3952,
+                    "true": False,
+                    "loc_bearing": 284.0,
+                    "gs_lat": 37.6148,
+                    "gs_lon": -122.3610,
+                    "mag_var": 13.8,
+                    "gs_elevation": 13,
+                }
+            ),
+            _DummyCifpRecord(
+                {
+                    "airport_id": "KCIF",
+                    "runway_id": "RW36",
+                    "loc_id": "IWRP",
+                    "frequency": 110.5,
+                    "loc_lat": 35.02,
+                    "loc_lon": -106.01,
+                    "true": True,
+                    "loc_bearing": 359.996,
+                    "gs_lat": None,
+                    "gs_lon": None,
+                    "mag_var": None,
+                    "gs_elevation": 0,
+                }
+            ),
+        ]
+
+        orig_cwd = os.getcwd()
+        with tempfile.TemporaryDirectory() as tmpdir:
+            try:
+                os.chdir(tmpdir)
+                with (
+                    patch("src.cifp.convert.CIFP", return_value=mock_cifp),
+                    patch("src.cifp.convert.load_nasr_metadata", return_value={}),
+                    patch("src.cifp.convert.load_nasr_facilities", return_value=nasr_facilities),
+                    patch("src.cifp.convert.load_nasr_vfr_fixes", return_value={}),
+                    patch("src.cifp.convert.load_nasr_navaids", return_value=[]),
+                    patch("src.cifp.convert.load_nasr_fix_charts", return_value={}),
+                    patch("src.cifp.convert.load_nasr_airway_mcas", return_value={}),
+                ):
+                    build_pmtiles_fgb("DUMMY")
+
+                loc_gdf = gpd.read_file("data/localizers.fgb", engine="pyogrio")
+                self.assertEqual(len(loc_gdf), 2)
+
+                isfo = loc_gdf[loc_gdf["ident"] == "ISFO"].iloc[0]
+                self.assertEqual(isfo["airport"], "KSFO")
+                self.assertEqual(isfo["runway"], "RW28R")
+                self.assertEqual(isfo["part"], "antenna")
+                self.assertEqual(isfo["type"], "localizer")
+                self.assertAlmostEqual(isfo["loc_lon"], -122.3952)
+                self.assertAlmostEqual(isfo["loc_lat"], 37.6295)
+                self.assertAlmostEqual(isfo["gs_lon"], -122.3610)
+                self.assertAlmostEqual(isfo["gs_lat"], 37.6148)
+                self.assertAlmostEqual(isfo["true_bearing"], 297.8, delta=0.01)
+                self.assertEqual(isfo["elevation_ft"], 13.0)
+
+                iwrp = loc_gdf[loc_gdf["ident"] == "IWRP"].iloc[0]
+                self.assertEqual(iwrp["part"], "antenna")
+                self.assertEqual(iwrp["true_bearing"], 0.0)
+                self.assertEqual(iwrp["elevation_ft"], 0.0)
+                self.assertTrue(math.isnan(iwrp["gs_lon"]))
             finally:
                 os.chdir(orig_cwd)
 

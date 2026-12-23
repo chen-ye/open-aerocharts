@@ -24,12 +24,13 @@ QLEVER_ENDPOINT = "https://qlever.cs.uni-freiburg.de/api/osm-planet"
 QLEVER_PASSES_QUERY = """
 PREFIX osmkey: <https://www.openstreetmap.org/wiki/Key:>
 PREFIX osmrel: <https://www.openstreetmap.org/relation/>
-PREFIX ogc: <http://www.opengis.net/rdf#>
 PREFIX geo: <http://www.opengis.net/ont/geosparql#>
+PREFIX geof: <http://www.opengis.net/def/function/geosparql/>
 SELECT ?node (SAMPLE(?n) AS ?name) (SAMPLE(?e) AS ?ele) (SAMPLE(?g) AS ?geom) WHERE {
-  osmrel:148838 ogc:sfContains ?node .
+  osmrel:148838 geo:hasGeometry/geo:asWKT ?us_wkt .
   ?node osmkey:mountain_pass "yes" .
   ?node geo:hasGeometry/geo:asWKT ?g .
+  FILTER(geof:sfIntersects(?us_wkt, ?g))
   OPTIONAL { ?node osmkey:name ?n }
   OPTIONAL { ?node osmkey:ele ?e }
 } GROUP BY ?node

@@ -28,6 +28,7 @@ shp-to-fgb = "src.adds.convert:main"
 build-pmtiles = "src.pmtiles.build:main"
 build-search-index = "src.search.build_index:main"
 fetch-vfr = "src.vfr.fetch:main"
+fetch-osm = "src.osm.fetch:main"
 spot-check = "src.tools.spot_check:main"
 list-enums = "src.tools.enums:main"
 

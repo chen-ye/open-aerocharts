@@ -2,12 +2,16 @@ import json
 import os
 import tempfile
 import unittest
+from unittest import mock
 
 import geopandas as gpd
 import shapefile
 from shapely.geometry import Polygon
 
+from src.adds import fetch as adds_fetch
 from src.adds.convert import convert_airspaces, convert_boundary_airspace, convert_sua
+from src.osm import fetch as osm_fetch
+from src.vfr import fetch as vfr_fetch
 
 
 class TestAddsSuaMetadataEnrichment(unittest.TestCase):
@@ -373,6 +377,182 @@ class TestBoundaryAirspaceBufferCleanup(unittest.TestCase):
             self.assertEqual(row["name"], "ANCHORAGE OCEANIC FIR")
             self.assertFalse(row.geometry.is_empty)
             self.assertTrue(row.geometry.is_valid)
+
+
+class TestAddsFetcherMigration(unittest.TestCase):
+    def test_adds_datasets_have_no_hub_v3_urls_or_item_ids(self) -> None:
+        self.assertFalse(hasattr(adds_fetch, "ADDS_BASE"))
+        expected_keys = {
+            "sua",
+            "boundary",
+            "holding",
+            "dof",
+            "runways",
+            "taxiways",
+            "am_aprons",
+            "am_stopways",
+            "am_hotspots",
+            "am_windsocks",
+            "am_beacons",
+            "am_buildings",
+            "mode_c",
+            "mtr",
+        }
+        self.assertEqual(set(adds_fetch.ADDS_DATASETS.keys()), expected_keys)
+        self.assertIn("/HoldingPattern/FeatureServer/0/query", adds_fetch.ADDS_DATASETS["holding"]["query_url"])
+
+        for key, info in adds_fetch.ADDS_DATASETS.items():
+            self.assertNotIn("item_id", info, f"{key} should not retain Hub v3 item_id")
+            url = info.get("query_url") or info.get("url") or ""
+            self.assertIn("services6.arcgis.com/ssFJjBXIUyZDrSYZ", url, f"{key} URL must target services6")
+            self.assertNotIn("adds-faa.opendata.arcgis.com", url, f"{key} still uses Hub v3 cached download host")
+
+        for key in ("runways", "taxiways", "am_aprons", "am_stopways", "am_hotspots", "am_windsocks", "am_beacons", "am_buildings"):
+            self.assertEqual(adds_fetch.ADDS_DATASETS[key].get("geometry_precision"), 7)
+            self.assertTrue(adds_fetch.ADDS_DATASETS[key]["output"].startswith("data/am_"))
+
+    def test_paged_fetch_retries_http_429_with_65s_sleep(self) -> None:
+        resp_429 = mock.Mock(status_code=429)
+        resp_ok = mock.Mock(status_code=200)
+        resp_ok.json.return_value = {
+            "type": "FeatureCollection",
+            "features": [{"type": "Feature", "geometry": None, "properties": {"OBJECTID": 1}}],
+            "properties": {"exceededTransferLimit": False},
+        }
+        with (
+            mock.patch.object(adds_fetch.requests, "get", side_effect=[resp_429, resp_ok]) as mock_get,
+            mock.patch.object(adds_fetch.time, "sleep") as mock_sleep,
+        ):
+            data = adds_fetch._fetch_arcgis_geojson_paged(
+                "https://example.invalid/FeatureServer/0/query",
+                extra_params={"geometryPrecision": 7},
+            )
+
+        self.assertEqual(len(data["features"]), 1)
+        self.assertEqual(mock_get.call_count, 2)
+        mock_sleep.assert_called_once_with(65.0)
+        self.assertEqual(mock_get.call_args.kwargs["params"]["geometryPrecision"], 7)
+
+    def test_paged_fetch_retries_json_error_429_and_exhausts_retries(self) -> None:
+        resp_json_429 = mock.Mock(status_code=200)
+        resp_json_429.json.return_value = {"error": {"code": 429, "message": "Rate limit exceeded"}}
+        resp_ok = mock.Mock(status_code=200)
+        resp_ok.json.return_value = {
+            "type": "FeatureCollection",
+            "features": [{"type": "Feature", "geometry": None, "properties": {"OBJECTID": 10}}],
+            "properties": {"exceededTransferLimit": False},
+        }
+
+        with (
+            mock.patch.object(adds_fetch.requests, "get", side_effect=[resp_json_429, resp_ok]),
+            mock.patch.object(adds_fetch.time, "sleep") as mock_sleep,
+        ):
+            data = adds_fetch._fetch_arcgis_geojson_paged("https://example.invalid/FeatureServer/0/query")
+
+        self.assertEqual(len(data["features"]), 1)
+        mock_sleep.assert_called_once_with(65.0)
+
+        with (
+            mock.patch.object(adds_fetch.requests, "get", return_value=resp_json_429) as mock_get,
+            mock.patch.object(adds_fetch.time, "sleep") as mock_sleep_exhaust,
+        ):
+            with self.assertRaises(RuntimeError):
+                adds_fetch._fetch_arcgis_geojson_paged("https://example.invalid/FeatureServer/0/query")
+
+        self.assertEqual(mock_get.call_count, 4)
+        self.assertEqual(mock_sleep_exhaust.call_args_list, [mock.call(65.0), mock.call(65.0), mock.call(65.0)])
+
+    def test_fetch_adds_dataset_forwards_geometry_precision_and_page_size(self) -> None:
+        sample = {"type": "FeatureCollection", "features": []}
+        with tempfile.TemporaryDirectory() as tmpdir:
+            out_path = os.path.join(tmpdir, "am_aprons_raw.geojson")
+            info = {
+                "query_url": "https://example.invalid/AM_Apron/FeatureServer/0/query",
+                "where": "1=1",
+                "outFields": "OBJECTID,FAA_ID",
+                "oid_field": "OBJECTID",
+                "page_size": 1500,
+                "geometry_precision": 7,
+                "output": out_path,
+                "label": "Test Aprons",
+            }
+            with mock.patch.object(adds_fetch, "_fetch_arcgis_geojson_paged", return_value=sample) as mock_paged:
+                adds_fetch.fetch_adds_dataset("am_aprons", info, "2026-11-26")
+
+            mock_paged.assert_called_once_with(
+                "https://example.invalid/AM_Apron/FeatureServer/0/query",
+                where="1=1",
+                out_fields="OBJECTID,FAA_ID",
+                oid_field="OBJECTID",
+                page_size=1500,
+                timeout=120,
+                retries=4,
+                extra_params={"geometryPrecision": 7},
+            )
+            self.assertTrue(os.path.exists(f"{out_path}.cycle"))
+
+
+class TestOsmAndVfrQueries(unittest.TestCase):
+    def test_qlever_passes_query_uses_sf_intersects(self) -> None:
+        q = vfr_fetch.QLEVER_PASSES_QUERY
+        self.assertIn("PREFIX geof: <http://www.opengis.net/def/function/geosparql/>", q)
+        self.assertIn("osmrel:148838 geo:hasGeometry/geo:asWKT ?us_wkt", q)
+        self.assertIn("FILTER(geof:sfIntersects(?us_wkt, ?g))", q)
+        self.assertNotIn("ogc:sfContains", q)
+
+    def test_osm_bindings_to_features_preserves_holes_and_flattens_3d(self) -> None:
+        mp_wkt = (
+            "MULTIPOLYGON Z (((-122.4 37.6 10, -122.3 37.6 10, -122.3 37.7 10, -122.4 37.7 10, -122.4 37.6 10), "
+            "(-122.38 37.62 10, -122.32 37.62 10, -122.32 37.68 10, -122.38 37.68 10, -122.38 37.62 10)))"
+        )
+        bindings = [
+            {
+                "item": {"value": "https://www.openstreetmap.org/relation/1"},
+                "aeroway": {"value": "apron"},
+                "name": {"value": " North Apron "},
+                "surface": {"value": "   "},
+                "geom": {"value": mp_wkt},
+            },
+            {
+                "item": {"value": "https://www.openstreetmap.org/way/2"},
+                "aeroway": {"value": "helipad"},
+                "geom": {"value": "NOT VALID WKT"},
+            },
+            {
+                "item": {"value": "https://www.openstreetmap.org/node/3"},
+                "aeroway": {"value": "helipad"},
+                "geom": {"value": "POINT EMPTY"},
+            },
+        ]
+        features = osm_fetch._bindings_to_features(
+            bindings,
+            prop_keys=("aeroway", "name", "surface"),
+            min_features=1,
+            label="Test Polygons",
+        )
+        self.assertEqual(len(features), 1)
+        ft = features[0]
+        self.assertEqual(ft["geometry"]["type"], "MultiPolygon")
+        poly_coords = ft["geometry"]["coordinates"][0]
+        self.assertEqual(len(poly_coords), 2)
+        for ring in poly_coords:
+            for coord in ring:
+                self.assertEqual(len(coord), 2)
+        self.assertEqual(ft["properties"]["name"], "North Apron")
+        self.assertEqual(ft["properties"]["aeroway"], "apron")
+        self.assertEqual(ft["properties"]["osm_id"], "https://www.openstreetmap.org/relation/1")
+        self.assertNotIn("surface", ft["properties"])
+
+    def test_osm_bindings_to_features_enforces_min_threshold(self) -> None:
+        bindings = [
+            {
+                "item": {"value": "https://www.openstreetmap.org/node/1"},
+                "tag": {"value": "gate"},
+                "geom": {"value": "POINT(-122.37 37.62)"},
+            }
+        ]
+        with self.assertRaisesRegex(RuntimeError, "expected at least 5"):
+            osm_fetch._bindings_to_features(bindings, prop_keys=("tag",), min_features=5, label="Test Points")
 
 
 if __name__ == "__main__":
