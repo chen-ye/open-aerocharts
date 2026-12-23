@@ -29,6 +29,8 @@ import type {
 interface AeronauticalSettingsProps {
 	layers: AeronauticalLayerState;
 	setLayers: React.Dispatch<React.SetStateAction<AeronauticalLayerState>>;
+	diagramOpacity: number;
+	setDiagramOpacity: (val: number) => void;
 }
 
 const LegendBadge = ({
@@ -150,6 +152,44 @@ const LineSwatch = ({
 			stroke={color}
 			strokeWidth={strokeWidth}
 			strokeDasharray={dashArray}
+		/>
+	</svg>
+);
+
+const MtrSwatch = () => (
+	<svg
+		width="22"
+		height="14"
+		viewBox="0 0 22 14"
+		aria-hidden="true"
+		style={{ display: "block", flexShrink: 0 }}
+	>
+		<line
+			x1="1"
+			y1="2.5"
+			x2="21"
+			y2="2.5"
+			stroke={indigo.indigo9}
+			strokeWidth={1.8}
+			strokeDasharray="5 2.5"
+		/>
+		<line
+			x1="1"
+			y1="7"
+			x2="21"
+			y2="7"
+			stroke={amber.amber9}
+			strokeWidth={1.8}
+			strokeDasharray="5 2.5"
+		/>
+		<line
+			x1="1"
+			y1="11.5"
+			x2="21"
+			y2="11.5"
+			stroke={teal.teal9}
+			strokeWidth={1.8}
+			strokeDasharray="5 2.5"
 		/>
 	</svg>
 );
@@ -319,6 +359,8 @@ import vfrWaypointIcon from "../../assets/icons/carbon/wpt-rnav-solid.svg?url";
 export const AeronauticalSettings: React.FC<AeronauticalSettingsProps> = ({
 	layers,
 	setLayers,
+	diagramOpacity,
+	setDiagramOpacity,
 }) => {
 	const updateLayer = <K extends keyof AeronauticalLayerState>(
 		key: K,
@@ -344,8 +386,6 @@ export const AeronauticalSettings: React.FC<AeronauticalSettingsProps> = ({
 					...prev,
 					showAirportsMaster: true,
 					publicAirports: true,
-					airportDiagrams: true,
-					surfaceMarkings: true,
 				};
 			}
 			if (
@@ -430,7 +470,7 @@ export const AeronauticalSettings: React.FC<AeronauticalSettingsProps> = ({
 	return (
 		<Flex direction="column" gap="4">
 			{/* Master Toggle */}
-			<Flex align="center" justify="between">
+			<label className="settings-toggle-row" htmlFor="layer-show-all">
 				<Text
 					size="2"
 					weight="bold"
@@ -440,10 +480,11 @@ export const AeronauticalSettings: React.FC<AeronauticalSettingsProps> = ({
 					Aeronautical Data
 				</Text>
 				<Switch
+					id="layer-show-all"
 					checked={layers.showAll}
 					onCheckedChange={(c: boolean) => updateLayer("showAll", c)}
 				/>
-			</Flex>
+			</label>
 
 			{layers.showAll && (
 				<Flex direction="column" gap="4">
@@ -488,20 +529,26 @@ export const AeronauticalSettings: React.FC<AeronauticalSettingsProps> = ({
 
 					{/* Airports */}
 					<Box>
-						<Flex align="center" justify="between" mb="2">
+						<label
+							className="settings-toggle-row"
+							htmlFor="layer-airports-master"
+							style={{ marginBottom: "var(--space-2)" }}
+						>
 							<Text size="2" weight="bold">
 								Airports
 							</Text>
 							<Switch
+								id="layer-airports-master"
 								size="1"
 								checked={layers.showAirportsMaster}
 								onCheckedChange={(c: boolean) =>
 									updateMasterGroup("showAirportsMaster", c)
 								}
 							/>
-						</Flex>
+						</label>
 						<Flex direction="column" gap="2">
 							<ToggleRow
+								id="layer-public-airports"
 								label="Public Airports"
 								legend={
 									<IconBadge icon={aptCivilIcon} color={crimson.crimson9} />
@@ -511,6 +558,7 @@ export const AeronauticalSettings: React.FC<AeronauticalSettingsProps> = ({
 								onChange={(c: boolean) => updateLayer("publicAirports", c)}
 							/>
 							<ToggleRow
+								id="layer-heliports"
 								label="Heliports"
 								legend={
 									<IconBadge icon={heliportIcon} color={crimson.crimson9} />
@@ -520,6 +568,7 @@ export const AeronauticalSettings: React.FC<AeronauticalSettingsProps> = ({
 								onChange={(c: boolean) => updateLayer("heliports", c)}
 							/>
 							<ToggleRow
+								id="layer-private-airports"
 								label="Private Airports"
 								legend={
 									<IconBadge icon={privateIcon} color={crimson.crimson9} />
@@ -529,6 +578,7 @@ export const AeronauticalSettings: React.FC<AeronauticalSettingsProps> = ({
 								onChange={(c: boolean) => updateLayer("privateAirports", c)}
 							/>
 							<ToggleRow
+								id="layer-other-airports"
 								label="Other Fields"
 								legend={
 									<IconBadge icon={ultralightIcon} color={crimson.crimson9} />
@@ -537,47 +587,85 @@ export const AeronauticalSettings: React.FC<AeronauticalSettingsProps> = ({
 								disabled={!layers.showAirportsMaster}
 								onChange={(c: boolean) => updateLayer("otherAirports", c)}
 							/>
+						</Flex>
+					</Box>
+					<Separator size="4" />
+
+					{/* Airport Diagrams */}
+					<Box>
+						<Flex align="center" justify="between" mb="2">
+							<Text size="2" weight="bold">
+								Airport Diagrams
+							</Text>
+						</Flex>
+						<Flex direction="column" gap="2">
 							<ToggleRow
-								label="Airport Diagrams"
+								id="layer-airport-diagrams"
+								label="Surface & Runways"
 								legend={<AirportDiagramSwatch />}
 								checked={layers.airportDiagrams}
-								disabled={!layers.showAirportsMaster}
 								onChange={(c: boolean) => updateLayer("airportDiagrams", c)}
 							/>
 							<ToggleRow
+								id="layer-surface-markings"
 								label="Surface Markings"
 								legend={<SurfaceMarkingsSwatch />}
 								checked={layers.surfaceMarkings}
-								disabled={!layers.showAirportsMaster || !layers.airportDiagrams}
 								onChange={(c: boolean) => updateLayer("surfaceMarkings", c)}
 							/>
 							<ToggleRow
+								id="layer-airport-hotspots"
 								label="Hotspots"
 								legend={<HotspotSwatch />}
 								checked={layers.airportHotspots}
-								disabled={!layers.showAirportsMaster || !layers.airportDiagrams}
 								onChange={(c: boolean) => updateLayer("airportHotspots", c)}
 							/>
+							<Flex direction="column" gap="1" pt="1">
+								<Flex align="center" justify="between">
+									<Text size="2">Diagram Opacity</Text>
+									<Text
+										size="1"
+										color={grayColor}
+										style={{ fontVariantNumeric: "tabular-nums" }}
+									>
+										{diagramOpacity}%
+									</Text>
+								</Flex>
+								<Slider
+									aria-label="Diagram Opacity"
+									value={[diagramOpacity]}
+									onValueChange={([val]) => setDiagramOpacity(val)}
+									min={0}
+									max={100}
+									step={1}
+								/>
+							</Flex>
 						</Flex>
 					</Box>
 					<Separator size="4" />
 
 					{/* Airspace */}
 					<Box>
-						<Flex align="center" justify="between" mb="2">
+						<label
+							className="settings-toggle-row"
+							htmlFor="layer-airspace-master"
+							style={{ marginBottom: "var(--space-2)" }}
+						>
 							<Text size="2" weight="bold">
 								Airspace
 							</Text>
 							<Switch
+								id="layer-airspace-master"
 								size="1"
 								checked={layers.showAirspaceMaster}
 								onCheckedChange={(c: boolean) =>
 									updateMasterGroup("showAirspaceMaster", c)
 								}
 							/>
-						</Flex>
+						</label>
 						<Flex direction="column" gap="2">
 							<ToggleRow
+								id="layer-controlled-airspace"
 								label="Controlled"
 								legend={
 									<Flex gap="1">
@@ -591,6 +679,7 @@ export const AeronauticalSettings: React.FC<AeronauticalSettingsProps> = ({
 								onChange={(c: boolean) => updateLayer("controlledAirspace", c)}
 							/>
 							<ToggleRow
+								id="layer-sua-moa"
 								label="SUA / MOA"
 								legend={
 									<LegendBadge
@@ -604,6 +693,7 @@ export const AeronauticalSettings: React.FC<AeronauticalSettingsProps> = ({
 								onChange={(c: boolean) => updateLayer("suaMoa", c)}
 							/>
 							<ToggleRow
+								id="layer-trsa"
 								label="TRSA"
 								legend={
 									<LegendBadge
@@ -617,6 +707,7 @@ export const AeronauticalSettings: React.FC<AeronauticalSettingsProps> = ({
 								onChange={(c: boolean) => updateLayer("trsa", c)}
 							/>
 							<ToggleRow
+								id="layer-class-e"
 								label="Class E"
 								legend={
 									<LegendBadge
@@ -630,6 +721,7 @@ export const AeronauticalSettings: React.FC<AeronauticalSettingsProps> = ({
 								onChange={(c: boolean) => updateLayer("classE", c)}
 							/>
 							<ToggleRow
+								id="layer-parachute-area"
 								label="Parachute Area"
 								legend={
 									<CircleSwatch
@@ -644,6 +736,7 @@ export const AeronauticalSettings: React.FC<AeronauticalSettingsProps> = ({
 								onChange={(c: boolean) => updateLayer("parachuteArea", c)}
 							/>
 							<ToggleRow
+								id="layer-mode-c"
 								label="Mode C"
 								legend={<CircleSwatch color="var(--airspace-mode-c-color)" />}
 								checked={layers.modeC}
@@ -656,20 +749,26 @@ export const AeronauticalSettings: React.FC<AeronauticalSettingsProps> = ({
 
 					{/* Airways */}
 					<Box>
-						<Flex align="center" justify="between" mb="2">
+						<label
+							className="settings-toggle-row"
+							htmlFor="layer-airways-master"
+							style={{ marginBottom: "var(--space-2)" }}
+						>
 							<Text size="2" weight="bold">
 								Airways
 							</Text>
 							<Switch
+								id="layer-airways-master"
 								size="1"
 								checked={layers.showAirwaysMaster}
 								onCheckedChange={(c: boolean) =>
 									updateMasterGroup("showAirwaysMaster", c)
 								}
 							/>
-						</Flex>
+						</label>
 						<Flex direction="column" gap="2">
 							<ToggleRow
+								id="layer-enroute-high"
 								label="Enroute High"
 								legend={
 									<Flex gap="1">
@@ -690,6 +789,7 @@ export const AeronauticalSettings: React.FC<AeronauticalSettingsProps> = ({
 								onChange={(c: boolean) => updateLayer("enrouteHigh", c)}
 							/>
 							<ToggleRow
+								id="layer-enroute-low"
 								label="Enroute Low"
 								legend={
 									<Flex gap="1">
@@ -715,20 +815,26 @@ export const AeronauticalSettings: React.FC<AeronauticalSettingsProps> = ({
 
 					{/* Waypoints */}
 					<Box>
-						<Flex align="center" justify="between" mb="2">
+						<label
+							className="settings-toggle-row"
+							htmlFor="layer-waypoints-master"
+							style={{ marginBottom: "var(--space-2)" }}
+						>
 							<Text size="2" weight="bold">
 								Waypoints
 							</Text>
 							<Switch
+								id="layer-waypoints-master"
 								size="1"
 								checked={layers.showWaypointsMaster}
 								onCheckedChange={(c: boolean) =>
 									updateMasterGroup("showWaypointsMaster", c)
 								}
 							/>
-						</Flex>
+						</label>
 						<Flex direction="column" gap="2">
 							<ToggleRow
+								id="layer-navaids"
 								label="Navaids"
 								legend={<IconBadge icon={navaidIcon} color={indigo.indigo9} />}
 								checked={layers.navaids}
@@ -736,6 +842,7 @@ export const AeronauticalSettings: React.FC<AeronauticalSettingsProps> = ({
 								onChange={(c: boolean) => updateLayer("navaids", c)}
 							/>
 							<ToggleRow
+								id="layer-waypoints"
 								label="IFR Waypoints"
 								legend={
 									<IconBadge icon={waypointIcon} color={indigo.indigo9} />
@@ -776,6 +883,7 @@ export const AeronauticalSettings: React.FC<AeronauticalSettingsProps> = ({
 								</SegmentedControl.Root>
 							</Flex>
 							<ToggleRow
+								id="layer-vfr-waypoints"
 								label="VFR Waypoints"
 								legend={
 									<IconBadge icon={vfrWaypointIcon} color={crimson.crimson9} />
@@ -790,33 +898,34 @@ export const AeronauticalSettings: React.FC<AeronauticalSettingsProps> = ({
 
 					{/* VFR Elements */}
 					<Box>
-						<Flex align="center" justify="between" mb="2">
+						<label
+							className="settings-toggle-row"
+							htmlFor="layer-vfr-master"
+							style={{ marginBottom: "var(--space-2)" }}
+						>
 							<Text size="2" weight="bold">
 								VFR Elements
 							</Text>
 							<Switch
+								id="layer-vfr-master"
 								size="1"
 								checked={layers.showVfrMaster}
 								onCheckedChange={(c: boolean) =>
 									updateMasterGroup("showVfrMaster", c)
 								}
 							/>
-						</Flex>
+						</label>
 						<Flex direction="column" gap="2">
 							<ToggleRow
+								id="layer-mtrs"
 								label="Military Training Routes"
-								legend={
-									<LineSwatch
-										color={indigo.indigo9}
-										dashArray="6 3"
-										innerBand={true}
-									/>
-								}
+								legend={<MtrSwatch />}
 								checked={layers.mtrs}
 								disabled={!layers.showVfrMaster}
 								onChange={(c: boolean) => updateLayer("mtrs", c)}
 							/>
 							<ToggleRow
+								id="layer-mountain-passes"
 								label="Mountain Passes"
 								legend={
 									<IconBadge icon={mountainPassIcon} color={brown.brown9} />
@@ -826,6 +935,7 @@ export const AeronauticalSettings: React.FC<AeronauticalSettingsProps> = ({
 								onChange={(c: boolean) => updateLayer("mountainPasses", c)}
 							/>
 							<ToggleRow
+								id="layer-wind-farms"
 								label="Wind Farms"
 								legend={<WindFarmSwatch color={purple.purple9} />}
 								checked={layers.windFarms}
@@ -833,6 +943,7 @@ export const AeronauticalSettings: React.FC<AeronauticalSettingsProps> = ({
 								onChange={(c: boolean) => updateLayer("windFarms", c)}
 							/>
 							<ToggleRow
+								id="layer-powerlines"
 								label="Power Transmission Lines"
 								legend={<LineSwatch color={amber.amber9} dashArray="4 3" />}
 								checked={layers.powerlines}
@@ -845,20 +956,26 @@ export const AeronauticalSettings: React.FC<AeronauticalSettingsProps> = ({
 
 					{/* Boundaries (ARTCC/FIR/CTA/Special Rules) */}
 					<Box>
-						<Flex align="center" justify="between" mb="2">
+						<label
+							className="settings-toggle-row"
+							htmlFor="layer-artcc-master"
+							style={{ marginBottom: "var(--space-2)" }}
+						>
 							<Text size="2" weight="bold">
 								Boundaries
 							</Text>
 							<Switch
+								id="layer-artcc-master"
 								size="1"
 								checked={layers.showArtccMaster}
 								onCheckedChange={(c: boolean) =>
 									updateMasterGroup("showArtccMaster", c)
 								}
 							/>
-						</Flex>
+						</label>
 						<Flex direction="column" gap="2">
 							<ToggleRow
+								id="layer-artcc-firs"
 								label="ARTCC / FIRs"
 								legend={
 									<LineSwatch
@@ -871,6 +988,7 @@ export const AeronauticalSettings: React.FC<AeronauticalSettingsProps> = ({
 								onChange={(c: boolean) => updateLayer("artccFirs", c)}
 							/>
 							<ToggleRow
+								id="layer-cta-acc"
 								label="CTA / ACC"
 								legend={
 									<LineSwatch
@@ -883,6 +1001,7 @@ export const AeronauticalSettings: React.FC<AeronauticalSettingsProps> = ({
 								onChange={(c: boolean) => updateLayer("ctaAcc", c)}
 							/>
 							<ToggleRow
+								id="layer-special-rules"
 								label="Special Rules / ADIZ"
 								legend={
 									<LineSwatch
@@ -904,12 +1023,14 @@ export const AeronauticalSettings: React.FC<AeronauticalSettingsProps> = ({
 					<Box>
 						<Flex direction="column" gap="2">
 							<ToggleRow
+								id="layer-obstacles"
 								label="Obstacles (DOF)"
 								legend={<IconBadge icon={obstacleIcon} color={plum.plum9} />}
 								checked={layers.obstacles}
 								onChange={(c: boolean) => updateLayer("obstacles", c)}
 							/>
 							<ToggleRow
+								id="layer-grid-mora"
 								label="Grid MORA"
 								legend={<LegendBadge label="23" color={teal.teal9} />}
 								checked={layers.gridMora}
@@ -924,19 +1045,25 @@ export const AeronauticalSettings: React.FC<AeronauticalSettingsProps> = ({
 };
 
 const ToggleRow = ({
+	id,
 	label,
 	checked,
 	disabled,
 	onChange,
 	legend,
 }: {
+	id: string;
 	label: string;
 	checked: boolean;
 	disabled?: boolean;
 	onChange: (c: boolean) => void;
 	legend?: React.ReactNode;
 }) => (
-	<Flex align="center" justify="between" gap="2">
+	<label
+		className="settings-toggle-row"
+		htmlFor={id}
+		data-disabled={disabled ? "true" : undefined}
+	>
 		<Flex align="center" gap="2" style={{ minWidth: 0, flexShrink: 1 }}>
 			<Text
 				size="2"
@@ -954,11 +1081,12 @@ const ToggleRow = ({
 		<Flex align="center" gap="2">
 			{legend}
 			<Switch
+				id={id}
 				size="1"
 				checked={checked}
 				disabled={disabled}
 				onCheckedChange={onChange}
 			/>
 		</Flex>
-	</Flex>
+	</label>
 );

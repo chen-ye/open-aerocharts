@@ -60,7 +60,7 @@ Icons representing specific coordinate points in the sky and VFR routing element
 
 | Feature | Representation | Visual Description | Notes |
 | :--- | :--- | :--- | :--- |
-| **Military Training Routes** (`IR` / `VR` / `SR`) | Line + corridor polygon + label | Centerline with translucent width corridor and route/altitude labels | Instrument (`IR`), Visual (`VR`), and Slow Speed Low Altitude (`SR`) routes from ADDS `MTRSegment` + NASR `MTR_BASE`/`MTR_PT` |
+| **Military Training Routes** (`IR` / `VR` / `SR`) | Line + corridor polygon + label | Dashed centerline with translucent width corridor and route/altitude labels: Instrument `IR` (indigo), Visual `VR` (amber), Slow Speed Low Altitude `SR` (teal) | ADDS `MTRSegment` + NASR `MTR_BASE`/`MTR_PT` |
 
 ## 4. Obstructions & Relief
 
@@ -92,8 +92,9 @@ Vector-rendered grid overlays and linear infrastructure hazards.
 
 ## 6. Airport Surface & Diagrams (`airport_diagrams.pmtiles`)
 
-High-zoom vector airfield layouts compiled into 13 layers (`-Z9 -z14 -r1`) from FAA ADDS `AM_*`, d-TPP (`DTPP`), NASR, CIFP, DOF, and QLever OpenStreetMap (`© OpenStreetMap contributors`). In `AeroMap.tsx`, layers split strictly across the single-pass 3D terrain RTT boundary: draped `fill`/`line` surfaces mount before `anchor-airspaces`, and live `circle`/`symbol` layers mount before `anchor-labels-airspaces`. Two sub-toggles under **Airport Diagrams** control surface detail:
-- **Surface Markings** (`surfaceMarkings`, default **ON**): uses a cohesive **Muted Gray/Slate chart-ink palette** and gates `taxiway-centerlines-line`, `taxiway-centerlines-label`, Pattern A `hold_shorts`, and procedural `runways` markings together so taxiway centerlines never render without runway markings.
+High-zoom vector airfield layouts compiled into 13 layers (`-Z9 -z14 -r1`) from FAA ADDS `AM_*`, d-TPP (`DTPP`), NASR, CIFP, DOF, and QLever OpenStreetMap (`© OpenStreetMap contributors`). In `AeroMap.tsx`, layers split strictly across the single-pass 3D terrain RTT boundary: draped `fill`/`line` surfaces mount before `anchor-airspaces`, and live `circle`/`symbol` layers mount before `anchor-labels-airspaces`. The **Airport Diagrams** section provides three independent peer toggles plus a **Diagram Opacity** slider (`0–100%`, URL-synced via `?diagramOpacity=`, auto-defaulted to `55%` when switching to Esri World Imagery from `100%`):
+- **Surface & Runways** (`airportDiagrams`, default **ON**): gates `am_aprons`, `am_taxiways`, `stopways`, `helipads`, `runways`, `jetbridges`, `gates`, `windsocks`, `atc_towers`, `runways-label`, and clipped `taxiway-centerlines-label*`. Polygon fills and outlines scale with **Diagram Opacity** so underlying satellite imagery can be compared directly against crisp vector markings.
+- **Surface Markings** (`surfaceMarkings`, default **ON**): uses a cohesive **Muted Gray/Slate chart-ink palette** and gates `taxiway-centerlines-line`, Pattern A `hold_shorts`, and procedural `runways` markings independently of surface fills.
 - **Hotspots** (`airportHotspots`, default **OFF**): gates `hotspots-fill`, `hotspots-outline`, and `hotspots-label`.
 
 ### Draped Surface Band (`fill` & `line`, bottom-to-top before `anchor-airspaces`)
@@ -115,7 +116,7 @@ High-zoom vector airfield layouts compiled into 13 layers (`-Z9 -z14 -r1`) from 
 
 | Source Layer | MapLibre Layer(s) | Tile / Render Zoom | Visual Description | Notes |
 | :--- | :--- | :---: | :--- | :--- |
-| `taxiway_centerlines` *(clipped ENU)* | `taxiway-centerlines-label`, `taxiway-centerlines-label-short` | `Z13–14` / `z14` | Stretchable 9-slice muted chart-ink pill (`diag-twy-badge`: `#181c24` fill, `#6c7689` border, `#d4d8e0` text on dark; `#f4f6f9` fill, `#6b768a` border, `#1e2430` text on light) | Gated by **Surface Markings**; clipped outside padded `runways` and `stopways` envelopes so connector pills (e.g., `KABQ` `A1`) center cleanly on taxiways and never overlap runway thresholds or blastpads |
+| `taxiway_centerlines` *(clipped ENU)* | `taxiway-centerlines-label`, `taxiway-centerlines-label-short` | `Z13–14` / `z14` | Stretchable 9-slice muted chart-ink pill (`diag-twy-badge`: `#181c24` fill, `#6c7689` border, `#d4d8e0` text on dark; `#f4f6f9` fill, `#6b768a` border, `#1e2430` text on light) | Gated by **Surface & Runways** (`airportDiagrams`); clipped outside padded `runways` and `stopways` envelopes so connector pills (e.g., `KABQ` `A1`) center cleanly on taxiways and never overlap runway thresholds or blastpads |
 | `gates` | `gates-circle`, `gates-label` | `Z14` / `z14.5` | Compact stand dot (`2.5px → 4px`) with `ref` label underneath | Fused OSM `parking_position` + `gate` carrying true nose-in `heading` in `[0.0, 360.0)` |
 | `helipads` | `helipads-label` | `Z13–14` / `z14` | Bold theme-aware neutral Radix `slate` `ref` label (`slate.slate12` `#1c2024` light / `slateDark.slate11` `#b0b4ba` dark; falls back to `"H"`) with theme halo | Centered on helipad polygon |
 | `windsocks` | `windsocks-symbol` | `Z13–14` / `z13.5` | Carbon-language theme-aware neutral Radix `slate` wind cone icon (`diag-windsock`, `slate.slate12` `#1c2024` light / `slateDark.slate11` `#b0b4ba` dark); adds radiating light ticks when `lit=true` (`diag-windsock-lit`) | FAA `AM_Wind_Indicator` primary + deduplicated OSM `windsock` fallback |

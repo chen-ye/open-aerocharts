@@ -89,7 +89,7 @@ test("getActivePresetId detects airportDiagrams, surfaceMarkings, and airportHot
 		}),
 		null,
 	);
-	// When airportDiagrams is false, inactive diagram sub-toggles do not break preset identity
+	// Airport diagram toggles are independent peers: enabling any one breaks preset identity
 	assert.equal(
 		getActivePresetId({
 			basemap: PROTOMAPS_BLACK_URL,
@@ -97,10 +97,20 @@ test("getActivePresetId detects airportDiagrams, surfaceMarkings, and airportHot
 			layers: {
 				...ifrHigh.layers,
 				surfaceMarkings: true,
+			},
+		}),
+		null,
+	);
+	assert.equal(
+		getActivePresetId({
+			basemap: PROTOMAPS_BLACK_URL,
+			showTerrain: false,
+			layers: {
+				...ifrHigh.layers,
 				airportHotspots: true,
 			},
 		}),
-		"ifr-high",
+		null,
 	);
 
 	const vfrSectional = getFixedPreset("vfr-sectional");

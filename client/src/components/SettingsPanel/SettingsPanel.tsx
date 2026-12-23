@@ -35,6 +35,8 @@ interface SettingsPanelProps {
 	>;
 	basemapBrightness: number;
 	setBasemapBrightness: (val: number) => void;
+	diagramOpacity: number;
+	setDiagramOpacity: (val: number) => void;
 	onClearSelection?: () => void;
 }
 
@@ -47,6 +49,8 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
 	setAeronauticalLayers,
 	basemapBrightness,
 	setBasemapBrightness,
+	diagramOpacity,
+	setDiagramOpacity,
 	onClearSelection,
 }) => {
 	const [isOpen, setIsOpen] = useState(true);
@@ -245,9 +249,8 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
 									/>
 								</Flex>
 
-								<Flex align="center" justify="between">
+								<label className="settings-toggle-row" htmlFor="terrain-toggle">
 									<Text
-										as="label"
 										size="2"
 										weight="bold"
 										color={grayColor}
@@ -260,11 +263,13 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
 										checked={showTerrain}
 										onCheckedChange={(c: boolean) => setShowTerrain(c)}
 									/>
-								</Flex>
+								</label>
 
 								<AeronauticalSettings
 									layers={aeronauticalLayers}
 									setLayers={setAeronauticalLayers}
+									diagramOpacity={diagramOpacity}
+									setDiagramOpacity={setDiagramOpacity}
 								/>
 							</Flex>
 						</Box>

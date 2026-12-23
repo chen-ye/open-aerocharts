@@ -4,7 +4,7 @@ import { FlightPlanPanel } from "./components/FlightPlanPanel/FlightPlanPanel";
 import { AeroMap } from "./components/Map/AeroMap";
 import { MobileBottomSheet } from "./components/MobileBottomSheet/MobileBottomSheet";
 import { SettingsPanel } from "./components/SettingsPanel/SettingsPanel";
-import { DEFAULT_BASEMAP_URL } from "./mapStyles";
+import { DEFAULT_BASEMAP_URL, ESRI_WORLD_IMAGERY_ID } from "./mapStyles";
 import type {
 	AeronauticalLayerState,
 	WaypointUsage,
@@ -26,6 +26,13 @@ const parseWaypointUsage = (val: string | null): WaypointUsage => {
 	return "all";
 };
 
+const parsePercentParam = (val: string | null, fallback = 100): number => {
+	if (val === null) return fallback;
+	const parsed = Number.parseInt(val, 10);
+	if (Number.isNaN(parsed)) return fallback;
+	return Math.min(100, Math.max(0, parsed));
+};
+
 function App() {
 	const [basemapUrlOrId, setBasemapUrlOrId] = useState(() => {
 		const params = new URLSearchParams(window.location.search);
@@ -42,6 +49,18 @@ function App() {
 		const brightness = params.get("brightness");
 		return brightness ? parseInt(brightness, 10) : 100;
 	});
+
+	const [diagramOpacity, setDiagramOpacity] = useState(() => {
+		const params = new URLSearchParams(window.location.search);
+		return parsePercentParam(params.get("diagramOpacity"), 100);
+	});
+
+	const handleSetBasemap = useCallback((nextBasemap: string) => {
+		setBasemapUrlOrId(nextBasemap);
+		if (nextBasemap === ESRI_WORLD_IMAGERY_ID) {
+			setDiagramOpacity((prev) => (prev === 100 ? 55 : prev));
+		}
+	}, []);
 
 	const [routeString, setRouteString] = useState(() => {
 		const params = new URLSearchParams(window.location.search);
@@ -198,6 +217,16 @@ function App() {
 			changed = true;
 		}
 
+		if (diagramOpacity !== 100) {
+			if (params.get("diagramOpacity") !== diagramOpacity.toString()) {
+				params.set("diagramOpacity", diagramOpacity.toString());
+				changed = true;
+			}
+		} else if (params.has("diagramOpacity")) {
+			params.delete("diagramOpacity");
+			changed = true;
+		}
+
 		if (routeString) {
 			if (params.get("route") !== routeString) {
 				params.set("route", routeString);
@@ -287,6 +316,7 @@ function App() {
 		showTerrain,
 		aeronauticalLayers,
 		basemapBrightness,
+		diagramOpacity,
 		routeString,
 		showTooltip,
 	]);
@@ -296,13 +326,15 @@ function App() {
 			<div className="app-container">
 				<SettingsPanel
 					basemap={basemapUrlOrId}
-					setBasemap={setBasemapUrlOrId}
+					setBasemap={handleSetBasemap}
 					showTerrain={showTerrain}
 					setShowTerrain={setShowTerrain}
 					aeronauticalLayers={aeronauticalLayers}
 					setAeronauticalLayers={setAeronauticalLayers}
 					basemapBrightness={basemapBrightness}
 					setBasemapBrightness={setBasemapBrightness}
+					diagramOpacity={diagramOpacity}
+					setDiagramOpacity={setDiagramOpacity}
 					onClearSelection={() => setSelectedFeatures(null)}
 				/>
 				<AeroMap
@@ -310,6 +342,7 @@ function App() {
 					showTerrain={showTerrain}
 					aeronauticalLayers={aeronauticalLayers}
 					basemapBrightness={basemapBrightness}
+					diagramOpacity={diagramOpacity}
 					flightPlan={flightPlan}
 					selectedFeatures={selectedFeatures}
 					onSelectFeatures={setSelectedFeatures}

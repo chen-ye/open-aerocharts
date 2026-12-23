@@ -208,23 +208,22 @@ function layersMatchEffectively(
 	}
 
 	if (a.showAirportsMaster !== b.showAirportsMaster) return false;
-	if (a.showAirportsMaster) {
-		if (
-			a.publicAirports !== b.publicAirports ||
+	if (
+		a.showAirportsMaster &&
+		(a.publicAirports !== b.publicAirports ||
 			a.privateAirports !== b.privateAirports ||
 			a.heliports !== b.heliports ||
-			a.otherAirports !== b.otherAirports ||
-			a.airportDiagrams !== b.airportDiagrams
-		) {
-			return false;
-		}
-		if (
-			a.airportDiagrams &&
-			(a.surfaceMarkings !== b.surfaceMarkings ||
-				a.airportHotspots !== b.airportHotspots)
-		) {
-			return false;
-		}
+			a.otherAirports !== b.otherAirports)
+	) {
+		return false;
+	}
+
+	if (
+		a.airportDiagrams !== b.airportDiagrams ||
+		a.surfaceMarkings !== b.surfaceMarkings ||
+		a.airportHotspots !== b.airportHotspots
+	) {
+		return false;
 	}
 
 	if (a.showAirspaceMaster !== b.showAirspaceMaster) return false;
