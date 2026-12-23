@@ -33,6 +33,7 @@ jobs:
         run: |
           cd faa-ais-pmtiles
           uv run build-pmtiles
+          uv run spot-check
 
       - name: Create Pull Request
         if: steps.datagen.outputs.is_new == 'true'

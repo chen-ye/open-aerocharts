@@ -13,7 +13,7 @@ import subprocess
 import sys
 
 MIB = 1024 * 1024
-MAX_AIRPORT_DIAGRAMS_MIB = 38.0
+MAX_AIRPORT_DIAGRAMS_MIB = 41.0
 MAX_TOTAL_ARCHIVES_MIB = 105.0
 
 
@@ -60,6 +60,58 @@ def _is_finite_number(val):
 
 def _is_canonical_angle(val):
     return _is_finite_number(val) and 0.0 <= float(val) < 360.0
+
+
+def _iter_geom_coords(geom):
+    """Yield all (lon, lat) coordinate pairs from a GeoJSON geometry."""
+    gtype = geom.get("type")
+    coords = geom.get("coordinates") or []
+    if gtype == "Point":
+        if len(coords) >= 2:
+            yield (coords[0], coords[1])
+    elif gtype in ("LineString", "MultiPoint"):
+        for pt in coords:
+            if len(pt) >= 2:
+                yield (pt[0], pt[1])
+    elif gtype in ("Polygon", "MultiLineString"):
+        for ring in coords:
+            for pt in ring:
+                if len(pt) >= 2:
+                    yield (pt[0], pt[1])
+    elif gtype == "MultiPolygon":
+        for poly in coords:
+            for ring in poly:
+                for pt in ring:
+                    if len(pt) >= 2:
+                        yield (pt[0], pt[1])
+
+
+def _point_in_ring(lon, lat, ring):
+    inside = False
+    n = len(ring)
+    if n < 3:
+        return False
+    x1, y1 = ring[0][0], ring[0][1]
+    for i in range(1, n):
+        x2, y2 = ring[i][0], ring[i][1]
+        if (y1 > lat) != (y2 > lat):
+            x_int = x1 + (lat - y1) * (x2 - x1) / (y2 - y1)
+            if lon < x_int:
+                inside = not inside
+        x1, y1 = x2, y2
+    return inside
+
+
+def _point_in_geojson_polygon(lon, lat, geom):
+    gtype = geom.get("type")
+    coords = geom.get("coordinates") or []
+    polys = [coords] if gtype == "Polygon" else (coords if gtype == "MultiPolygon" else [])
+    for poly in polys:
+        if not poly:
+            continue
+        if _point_in_ring(lon, lat, poly[0]) and not any(_point_in_ring(lon, lat, hole) for hole in poly[1:]):
+            return True
+    return False
 
 
 def _assert_runway_endpoints_and_bearings(features, context_label):
@@ -262,7 +314,8 @@ def _run_surface_and_enrichment_checks(output_dir, decode_cached):
     else:
         record("KSFO 28R runway_labels ALSF2/rabbit/lighting/VGSI/bearing (14/2623/6342)", None)
 
-    # am_aprons FAA-over-OSM deduplication & coded apron_oper at KSFO/KABQ, plus OSM fallback at KPAO
+    # am_aprons FAA-over-OSM deduplication & coded apron_oper at KSFO/KABQ,
+    # plus 3-tier AM > DTPP > OSM checks at KOAK, KSQL, KTRK, KPAO, and KHAF
     for apt, tile_layers, coord_str in (
         ("KSFO", ksfo_z14, "14/2622/6341"),
         ("KABQ", kabq_z14, "14/3340/6487"),
@@ -280,15 +333,103 @@ def _run_surface_and_enrichment_checks(output_dir, decode_cached):
         else:
             record(f"{apt} am_aprons FAA AM deduplication & apron_oper ({coord_str})", None)
 
-    kpao_aprons = [f["properties"] for f in kpao_z14.get("am_aprons", []) if f.get("properties", {}).get("airport_id") == "KPAO"]
-    kpao_twys = [f["properties"] for f in kpao_z14.get("am_taxiways", []) if f.get("properties", {}).get("airport_id") == "KPAO"]
-    if not kpao_aprons or not kpao_twys or any(p.get("source") != "OSM" for p in kpao_aprons + kpao_twys):
+    kabq_twys = [f["properties"] for f in kabq_z14.get("am_taxiways", []) if f.get("properties", {}).get("airport_id") == "KABQ"]
+    kabq_hots = [f["properties"] for f in kabq_z14.get("hotspots", []) if f.get("properties", {}).get("airport_id") == "KABQ"]
+    if not kabq_twys or not kabq_hots or any(p.get("source") != "AM" for p in kabq_twys + kabq_hots):
         record(
-            "KPAO non-AM OSM apron & taxiway fallback (14/2634/6350)",
-            f"aprons={kpao_aprons}, taxiways={kpao_twys}",
+            "KABQ am_taxiways & hotspots 100% AM (0 DTPP/OSM duplicates, 14/3340/6487)",
+            f"twy_sources={ {p.get('source') for p in kabq_twys} }, hotspot_sources={ {p.get('source') for p in kabq_hots} }",
         )
     else:
-        record("KPAO non-AM OSM apron & taxiway fallback (14/2634/6350)", None)
+        record("KABQ am_taxiways & hotspots 100% AM (0 DTPP/OSM duplicates, 14/3340/6487)", None)
+
+    # KOAK: 3 DTPP hotspots (HS 1..3) with descriptions at Z12 + DTPP pavement covering Terminal 1 & South Cargo at Z14
+    koak_z12 = parse_tile_layers(decode_cached(diag_path, 12, 657, 1583))
+    koak_hots = [f["properties"] for f in koak_z12.get("hotspots", []) if f.get("properties", {}).get("airport_id") == "KOAK"]
+    koak_hot_ids = {p.get("hot_id") for p in koak_hots}
+    if (
+        len(koak_hots) != 3
+        or koak_hot_ids != {"HS 1", "HS 2", "HS 3"}
+        or any(p.get("source") != "DTPP" or not str(p.get("description") or "").strip() for p in koak_hots)
+    ):
+        record("KOAK 3 DTPP hotspots HS 1-3 with descriptions (12/657/1583)", f"Got: {koak_hots}")
+    else:
+        record("KOAK 3 DTPP hotspots HS 1-3 with descriptions (12/657/1583)", None)
+
+    koak_south_z14 = parse_tile_layers(decode_cached(diag_path, 14, 2629, 6336))
+    koak_dtpp_south = [
+        f
+        for f in koak_south_z14.get("am_aprons", [])
+        if f.get("properties", {}).get("airport_id") == "KOAK" and f.get("properties", {}).get("source") == "DTPP"
+    ]
+    koak_covers_t1 = any(_point_in_geojson_polygon(-122.214, 37.712, f.get("geometry", {})) for f in koak_dtpp_south)
+    koak_covers_sc = any(_point_in_geojson_polygon(-122.223, 37.712, f.get("geometry", {})) for f in koak_dtpp_south)
+    if not koak_dtpp_south or not koak_covers_t1 or not koak_covers_sc:
+        record(
+            "KOAK DTPP pavement covering Terminal 1 & South Cargo ramp (14/2629/6336)",
+            f"dtpp_count={len(koak_dtpp_south)}, covers_t1={koak_covers_t1}, covers_sc={koak_covers_sc}",
+        )
+    else:
+        record("KOAK DTPP pavement covering Terminal 1 & South Cargo ramp (14/2629/6336)", None)
+
+    # KSQL: DTPP am_aprons covering West Ramp (lon < -122.251)
+    ksql_z14 = parse_tile_layers(decode_cached(diag_path, 14, 2628, 6347))
+    ksql_dtpp_aprons = [
+        f
+        for f in ksql_z14.get("am_aprons", [])
+        if f.get("properties", {}).get("airport_id") == "KSQL" and f.get("properties", {}).get("source") == "DTPP"
+    ]
+    ksql_has_west = any(lon < -122.251 for f in ksql_dtpp_aprons for lon, _lat in _iter_geom_coords(f.get("geometry", {}))) and any(
+        _point_in_geojson_polygon(-122.2515, 37.513, f.get("geometry", {})) for f in ksql_dtpp_aprons
+    )
+    if not ksql_dtpp_aprons or not ksql_has_west:
+        record(
+            "KSQL DTPP pavement covering West Ramp lon < -122.251 (14/2628/6347)",
+            f"dtpp_count={len(ksql_dtpp_aprons)}, has_west={ksql_has_west}",
+        )
+    else:
+        record("KSQL DTPP pavement covering West Ramp lon < -122.251 (14/2628/6347)", None)
+
+    # KTRK: DTPP HS 1 hotspot + DTPP main pavement + disjoint OSM newer ramp component
+    ktrk_z14 = parse_tile_layers(decode_cached(diag_path, 14, 2724, 6242))
+    ktrk_hots = [f["properties"] for f in ktrk_z14.get("hotspots", []) if f.get("properties", {}).get("airport_id") == "KTRK"]
+    ktrk_hs1_ok = any(
+        p.get("hot_id") == "HS 1" and p.get("source") == "DTPP" and str(p.get("description") or "").strip() for p in ktrk_hots
+    )
+    ktrk_apron_sources = {
+        f.get("properties", {}).get("source") for f in ktrk_z14.get("am_aprons", []) if f.get("properties", {}).get("airport_id") == "KTRK"
+    }
+    if not ktrk_hs1_ok or not {"DTPP", "OSM"}.issubset(ktrk_apron_sources):
+        record(
+            "KTRK DTPP HS 1 & DTPP + disjoint OSM newer ramp (14/2724/6242)",
+            f"hots={ktrk_hots}, apron_sources={ktrk_apron_sources}",
+        )
+    else:
+        record("KTRK DTPP HS 1 & DTPP + disjoint OSM newer ramp (14/2724/6242)", None)
+
+    # KPAO: upgraded to DTPP main pavement with hold_shorts present
+    kpao_aprons = [f["properties"] for f in kpao_z14.get("am_aprons", []) if f.get("properties", {}).get("airport_id") == "KPAO"]
+    kpao_holds = [f for f in kpao_z14.get("hold_shorts", []) if f.get("properties", {}).get("airport_id") == "KPAO"]
+    kpao_sources = {p.get("source") for p in kpao_aprons}
+    if "DTPP" not in kpao_sources or not kpao_sources.issubset({"DTPP", "OSM"}) or not kpao_holds:
+        record(
+            "KPAO DTPP pavement upgrade & hold_shorts present (14/2634/6350)",
+            f"apron_sources={kpao_sources}, holds={len(kpao_holds)}",
+        )
+    else:
+        record("KPAO DTPP pavement upgrade & hold_shorts present (14/2634/6350)", None)
+
+    # KHAF: non-APD GA airport preserves tier-3 OSM apron & taxiway fallback
+    khaf_z14 = parse_tile_layers(decode_cached(diag_path, 14, 2616, 6347))
+    khaf_aprons = [f["properties"] for f in khaf_z14.get("am_aprons", []) if f.get("properties", {}).get("airport_id") == "KHAF"]
+    khaf_twys = [f["properties"] for f in khaf_z14.get("am_taxiways", []) if f.get("properties", {}).get("airport_id") == "KHAF"]
+    if not khaf_aprons or not khaf_twys or any(p.get("source") != "OSM" for p in khaf_aprons + khaf_twys):
+        record(
+            "KHAF non-APD tier-3 OSM apron & taxiway fallback (14/2616/6347)",
+            f"aprons={khaf_aprons}, taxiways={khaf_twys}",
+        )
+    else:
+        record("KHAF non-APD tier-3 OSM apron & taxiway fallback (14/2616/6347)", None)
 
     # gates canonical [0.0, 360.0) heading & hold_shorts LineString + facing_deg
     gates_err = None
@@ -416,8 +557,9 @@ def _run_surface_and_enrichment_checks(output_dir, decode_cached):
                 record("KSFO localizers part='antenna' Point preservation (10/163/396)", None)
 
     # 4. Archive size guard
+    size_label = f"Archive size budget guard (<= {MAX_AIRPORT_DIAGRAMS_MIB:.0f} MiB diagrams, < {MAX_TOTAL_ARCHIVES_MIB:.0f} MiB total)"
     if not os.path.exists(diag_path):
-        record("Archive size budget guard (<= 38 MiB diagrams, < 105 MiB total)", f"Missing {diag_path}")
+        record(size_label, f"Missing {diag_path}")
     else:
         diag_mib = os.path.getsize(diag_path) / MIB
         total_bytes = sum(
@@ -428,16 +570,16 @@ def _run_surface_and_enrichment_checks(output_dir, decode_cached):
         total_mib = total_bytes / MIB
         if diag_mib > MAX_AIRPORT_DIAGRAMS_MIB:
             record(
-                "Archive size budget guard (<= 38 MiB diagrams, < 105 MiB total)",
+                size_label,
                 f"airport_diagrams.pmtiles is {diag_mib:.2f} MiB > {MAX_AIRPORT_DIAGRAMS_MIB:.2f} MiB",
             )
         elif total_mib >= MAX_TOTAL_ARCHIVES_MIB:
             record(
-                "Archive size budget guard (<= 38 MiB diagrams, < 105 MiB total)",
+                size_label,
                 f"total archives {total_mib:.2f} MiB >= {MAX_TOTAL_ARCHIVES_MIB:.2f} MiB",
             )
         else:
-            record("Archive size budget guard (<= 38 MiB diagrams, < 105 MiB total)", None)
+            record(size_label, None)
 
     return results
 

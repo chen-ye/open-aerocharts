@@ -78,12 +78,25 @@ Query pattern: `{base}/{ServiceName}/FeatureServer/0/query` (paged GeoJSON with 
 
 ---
 
+### From FAA d-TPP Airport Diagrams & Chart Supplement (`aeronav.faa.gov`)
+
+Selective public-domain vector backfill (`src/dtpp/`, pure-Python `pypdf>=7.4.2`, BSD-3-Clause — zero OCR, zero AGPL dependencies) bridging FAA ADDS `AM_*` coverage gaps (`Cycle 2612` / `AFD 29oct2026`):
+
+| Layer | Source & Processing | Status | Output |
+| :--- | :--- | :--- | :--- |
+| **Hot Spots (Tier 2 Backfill)** | Chart Supplement `all_hotspot.pdf` descriptions + `RGB(0.584, 0.318, 0.004)` amber rings/arcs/callouts extracted via `pypdf` content-stream walker, Fitzgibbon ellipse arc merging, and `16×24` glyph IoU templates | ✅ Implemented | `data/dtpp_hotspots_raw.geojson` (`284` features across `155` non-`AM` airports) → `hotspots.geojsonl` |
+| **Civil APD Pavement (Tier 2 Backfill)** | Selective `d-TPP_Metafile.xml` civil APDs (`586` of `923` PDFs; `463` zero-OCR verified via multi-axis runway-ribbon RANSAC + IAC-9 graticule snapping, `0.39 pt` inset-box masking, `RGB(0.812, 0.812, 0.812)` even-odd fill extraction, fail-closed unmasked-inset guard) | ✅ Implemented | `data/dtpp_pavement_raw.geojson` (`454` verified civil non-`AM` airports) → `am_aprons.geojsonl` (`source: "DTPP"`) |
+
+Download: `https://aeronav.faa.gov/d-tpp/{yynn}/xml_data/d-TPP_Metafile.xml`, `https://aeronav.faa.gov/d-tpp/{yynn}/{pdf_name}`, and `https://aeronav.faa.gov/afd/{ddmmmyyyy}/all_hotspot.pdf` (28-day d-TPP + 56-day Chart Supplement `[0, -28d, +28d, -56d]` fallback, cached under `data/dtpp/`).
+
+---
+
 ### Airport Surface & Auxiliary Open Data Sources (QLever OSM Planet, USWTDB, HIFLD)
 
 | Layer                        | Source & Processing                                                                                              | Status         | Output                                    |
 | ---------------------------- | ---------------------------------------------------------------------------------------------------------------- | -------------- | ----------------------------------------- |
-| **US Aeroway Polygons**      | QLever OSM Planet SPARQL (`geof:sfIntersects` US relation `148838`: `apron`, `helipad`, `terminal`)              | ✅ Implemented | `am_aprons` (non-`AM` fallback), `helipads`, terminal facade orientation (`→ airport_diagrams.pmtiles`) |
-| **US Aeroway Lines**         | QLever OSM Planet SPARQL (`taxiway`, `taxilane`)                                                                 | ✅ Implemented | `taxiway_centerlines`, buffered `am_taxiways` fallback (non-`AM` airports, `→ airport_diagrams.pmtiles`) |
+| **US Aeroway Polygons**      | QLever OSM Planet SPARQL (`geof:sfIntersects` US relation `148838`: `apron`, `helipad`, `terminal`)              | ✅ Implemented | `am_aprons` (tier-3 fallback + disjoint `>= 400 m²` newer-ramp supplement at `DTPP` airports), `helipads`, terminal facade orientation (`→ airport_diagrams.pmtiles`) |
+| **US Aeroway Lines**         | QLever OSM Planet SPARQL (`taxiway`, `taxilane`)                                                                 | ✅ Implemented | `taxiway_centerlines`, buffered `am_taxiways` (tier-3 fallback + disjoint `>= 400 m²` supplement outside `DTPP`, `→ airport_diagrams.pmtiles`) |
 | **US Aeroway Surface Features** | QLever OSM Planet SPARQL (`parking_position`, `gate`, `jet_bridge`, `holding_position`, `windsock`, `stopway`, `tower` / `control_tower`) | ✅ Implemented | `gates`, `jetbridges`, synthesized `hold_shorts`, fallback `stopways` / `windsocks`, fused `atc_towers` (`→ airport_diagrams.pmtiles`) |
 | **Mountain Passes**          | QLever OSM Planet SPARQL (`geof:sfIntersects`, `mountain_pass=yes`, US relation `148838`)                        | ✅ Implemented | `data/mountain_passes.fgb` (`→ vfr.pmtiles`) |
 | **Wind Farms**               | USGS USWTDB (`uswtdbGeoJSON.zip`) clustered in 5 km AEQD + FAA DOF `WINDMILL` `AMSL`/`AGL` enrichment            | ✅ Implemented | `data/wind_farms.fgb` (`→ vfr.pmtiles`)   |
@@ -91,19 +104,10 @@ Query pattern: `{base}/{ServiceName}/FeatureServer/0/query` (paged GeoJSON with 
 
 #### OpenStreetMap ODbL Attribution & `source` Filtering
 
-`airport_diagrams.pmtiles` fuses authoritative FAA datasets (`AM_*`, `NASR`, `CIFP`, `DOF`) with OpenStreetMap aeroway geometry fetched via QLever OSM Planet (`© OpenStreetMap contributors`, licensed under the [Open Database License (ODbL)](https://www.openstreetmap.org/copyright)).
+`airport_diagrams.pmtiles` fuses authoritative FAA datasets (`AM_*`, `DTPP`, `NASR`, `CIFP`, `DOF`) with OpenStreetMap aeroway geometry fetched via QLever OSM Planet (`© OpenStreetMap contributors`, licensed under the [Open Database License (ODbL)](https://www.openstreetmap.org/copyright)).
 
-- **Attribution**: Any client rendering `airport_diagrams.pmtiles` must include OpenStreetMap attribution (`FAA ADDS/NASR/CIFP/DOF · © OpenStreetMap contributors`).
-- **Provenance Filtering (`source`)**: Every feature in `airport_diagrams.pmtiles` carries an explicit `source` property (`"AM"`, `"CIFP"`, `"NASR"`, `"DOF"`, or `"OSM"`). For `am_aprons` and `am_taxiways`, FAA `AM_*` polygons win exclusively per airport so zero FAA/OSM duplicates coexist inside the tiles; downstream consumers needing strictly federal-only surfaces can filter `source != "OSM"`.
-
-#### Why FAA d-TPP Airport Diagram (APD) PDFs Are Excluded
-
-FAA Digital Terminal Procedures Publication (`d-TPP`) Airport Diagram (`APD`) plates are excluded from this initial surface pipeline in favor of structured `AM_*` + `NASR` + `DOF` + `OSM` vector fusion (verified against Cycle `2613`, `24 DEC 2026 – 21 JAN 2027`):
-
-- `d-TPP` publishes **`930` unique APD airports** (`798` civil + `132` military, `932` PDFs) vs. `227` live (`271` pending `24 Dec 2026`) airports in ADDS `AM_*`.
-- They are excluded from this initial pipeline not because their vectors are unusable, but because `RGB(0.812)` PDF fills do not separate `am_aprons` from `am_taxiways`, lack per-polygon taxiway designators/lighting attributes, require automated Runway+Graticule georeferencing (civil APDs omit GeoPDF `/VP` metadata), and require inset-box masking (~7% of civil plates).
-- Georeferenced `d-TPP` APD extraction remains a high-value future backfill specifically for FAA Hot Spot rings (`RGB(0.584, 0.318, 0.004)`, missing at `213` airports outside `AM_Hotspot`) and paved surface geometry for the `~535–578` non-`AM` civil APD airports.
-- For this initial release, fusing active FAA ADDS `AM_*` polygons/hotspots/windsocks, NASR `APT_BASE`/`APT_RWY`/`APT_RWY_END` metadata, DOF `CTRL TWR` heights, and QLever OSM aeroway networks produces compact, strictly typed 13-layer MVT vector tiles (`airport_diagrams.pmtiles`) across both major commercial hubs and GA fields.
+- **Attribution**: Any client rendering `airport_diagrams.pmtiles` must include OpenStreetMap attribution (`FAA ADDS/d-TPP/NASR/CIFP/DOF · © OpenStreetMap contributors`).
+- **Provenance Filtering (`source`)**: Every feature in `airport_diagrams.pmtiles` carries an explicit `source` property (`"AM"`, `"DTPP"`, `"CIFP"`, `"NASR"`, `"DOF"`, or `"OSM"`). Surface layers enforce strict **`AM > DTPP > OSM`** precedence (`AM`: `880` aprons / `227` airports, `10,285` taxiways / `229` airports; `DTPP`: `454` unified paved-surface features / `454` civil non-`AM` airports; `OSM`: `8,774` aprons including disjoint `>= 400 m²` newer-ramp supplements abutting `DTPP` pavement with zero slivers at `319` airports, plus `6,335` taxiways at non-`AM` fields). Hot spots enforce **`AM_Hotspot > DTPP`** (`AM`: `163` / `74` airports; `DTPP`: `284` / `155` airports; `0` overlap). Downstream consumers needing strictly federal-only surfaces can filter `source != "OSM"`.
 
 ---
 

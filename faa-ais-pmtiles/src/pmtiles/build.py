@@ -20,6 +20,10 @@ from src.cifp import convert as cifp_to_fgb
 from src.cifp import fetch as fetch_cifp
 from src.common.utils import get_cycle_dates
 from src.diagrams import build_surface
+from src.dtpp import fetch as dtpp_fetch
+from src.dtpp import georef as dtpp_georef
+from src.dtpp import hotspots as dtpp_hotspots
+from src.dtpp import pavement as dtpp_pavement
 from src.nasr import fetch as fetch_nasr
 from src.nasr import pja
 from src.osm import fetch as fetch_osm
@@ -99,10 +103,20 @@ def main():
             futures.append(executor.submit(fetch_cifp.download_cifp, download_url, zip_path))
         else:
             print("FAACIFP18 already present for current cycle; skipping CIFP download.")
-        futures.append(executor.submit(fetch_airspace_shp.main))
-        futures.append(executor.submit(fetch_nasr_wrapper))
-        futures.append(executor.submit(fetch_vfr.main))
-        futures.append(executor.submit(fetch_osm.fetch_all_osm, cycle_date))
+        adds_future = executor.submit(fetch_airspace_shp.main)
+        nasr_future = executor.submit(fetch_nasr_wrapper)
+        futures.extend(
+            [
+                adds_future,
+                nasr_future,
+                executor.submit(fetch_vfr.main),
+                executor.submit(fetch_osm.fetch_all_osm, cycle_date),
+            ]
+        )
+        # Wait for ADDS & NASR so fetch_dtpp reads fresh AM_* raw GeoJSON without racing writes.
+        concurrent.futures.wait([adds_future, nasr_future])
+        if adds_future.exception() is None and nasr_future.exception() is None:
+            futures.append(executor.submit(dtpp_fetch.fetch_dtpp, today=datetime.date.fromisoformat(cycle_date)))
         concurrent.futures.wait(futures)
         for future in futures:
             future.result()
@@ -126,8 +140,11 @@ def main():
         for future in futures:
             future.result()
 
-    print("Step 2.5: Merging Runways, Synthesizing Airport Surface Layers, and Clustering Wind Farms...")
+    print("Step 2.5: Merging Runways, Extracting d-TPP Vectors, Synthesizing Airport Surface Layers, and Clustering Wind Farms...")
     merge_runways()
+    dtpp_georef.run_georef_batch()
+    dtpp_hotspots.build_dtpp_hotspots()
+    dtpp_pavement.run_pavement_batch()
     build_surface.build_all_surface_layers()
     vfr_wind_farms.convert_wind_farms()
 

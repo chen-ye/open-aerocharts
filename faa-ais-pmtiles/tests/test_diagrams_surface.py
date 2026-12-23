@@ -199,6 +199,8 @@ class TestDiagramsSurfaceSynthesis(unittest.TestCase):
                 am_beacons_path="",
                 am_buildings_path="",
                 dof_path="",
+                dtpp_hotspots_path="",
+                dtpp_pavement_path="",
                 osm_polygons_path="",
                 osm_lines_path="",
                 osm_points_path="",
@@ -465,6 +467,8 @@ class TestDiagramsSurfaceSynthesis(unittest.TestCase):
                 am_beacons_path="",
                 am_buildings_path="",
                 dof_path="",
+                dtpp_hotspots_path="",
+                dtpp_pavement_path="",
                 osm_polygons_path=osm_polys_raw,
                 osm_lines_path=osm_lines_raw,
                 osm_points_path="",
@@ -598,6 +602,8 @@ class TestDiagramsSurfaceSynthesis(unittest.TestCase):
                 am_beacons_path="",
                 am_buildings_path="",
                 dof_path="",
+                dtpp_hotspots_path="",
+                dtpp_pavement_path="",
                 osm_polygons_path="",
                 osm_lines_path=osm_lines_raw,
                 osm_points_path=osm_points_raw,
@@ -724,6 +730,8 @@ class TestDiagramsSurfaceSynthesis(unittest.TestCase):
                 am_beacons_path="",
                 am_buildings_path="",
                 dof_path="",
+                dtpp_hotspots_path="",
+                dtpp_pavement_path="",
                 osm_polygons_path="",
                 osm_lines_path=osm_lines_raw,
                 osm_points_path=osm_points_raw,
@@ -893,6 +901,8 @@ class TestDiagramsSurfaceSynthesis(unittest.TestCase):
                 am_beacons_path="",
                 am_buildings_path="",
                 dof_path=dof_raw,
+                dtpp_hotspots_path="",
+                dtpp_pavement_path="",
                 osm_polygons_path="",
                 osm_lines_path="",
                 osm_points_path=osm_points_raw,
@@ -1339,6 +1349,8 @@ class TestDiagramsSurfaceSynthesis(unittest.TestCase):
                 am_beacons_path="",
                 am_buildings_path="",
                 dof_path="",
+                dtpp_hotspots_path="",
+                dtpp_pavement_path="",
                 osm_polygons_path="",
                 osm_lines_path=osm_lines_raw,
                 osm_points_path=osm_points_raw,
@@ -1367,6 +1379,301 @@ class TestDiagramsSurfaceSynthesis(unittest.TestCase):
             self.assertAlmostEqual(bars_by_x[0].length, 16.0, delta=0.2)
             # Bar at x=60 spans both taxiway [-8, 8] and apron [-28, -8] continuously => 36m
             self.assertAlmostEqual(bars_by_x[60].length, 36.0, delta=0.2)
+
+    def test_8_dtpp_precedence_hotspots_hold_clipping_and_disjoint_osm_supplement(self) -> None:
+        """Verify AM > DTPP > OSM pavement, AM_Hotspot > DTPP hotspots, hold_short DTPP clipping, stopway subtraction & zero slivers."""
+        abq_lon, abq_lat = -106.608, 35.039  # AM wins over DTPP and OSM
+        trk_lon, trk_lat = -120.140, 39.320  # DTPP + disjoint >= 400m2 OSM newer ramp + DTPP hotspot
+        haf_lon, haf_lat = -122.501, 37.513  # Tier-3 OSM fallback only (no AM, no DTPP)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            airports_path = _write_fc(
+                os.path.join(tmpdir, "airports.geojson"),
+                [
+                    {
+                        "type": "Feature",
+                        "geometry": {"type": "Point", "coordinates": [abq_lon, abq_lat]},
+                        "properties": {"id": "KABQ", "icao_id": "KABQ", "faa_id": "ABQ", "rank": 1, "longest_runway": 13793},
+                    },
+                    {
+                        "type": "Feature",
+                        "geometry": {"type": "Point", "coordinates": [trk_lon, trk_lat]},
+                        "properties": {"id": "KTRK", "icao_id": "KTRK", "faa_id": "TRK", "rank": 2, "longest_runway": 7001},
+                    },
+                    {
+                        "type": "Feature",
+                        "geometry": {"type": "Point", "coordinates": [haf_lon, haf_lat]},
+                        "properties": {"id": "KHAF", "icao_id": "KHAF", "faa_id": "HAF", "rank": 3, "longest_runway": 5000},
+                    },
+                ],
+            )
+            # Runways at all 3 airports (E-W centered along y=80 at KTRK so south pavement is adjacent)
+            am_rwys_raw = _write_fc(
+                os.path.join(tmpdir, "am_runways_raw.geojson"),
+                [
+                    {
+                        "type": "Feature",
+                        "geometry": _aeqd_geom_to_geojson(Polygon([(-500, -20), (500, -20), (500, 20), (-500, 20)]), abq_lon, abq_lat),
+                        "properties": {"FAA_ID": "ABQ", "ICAO_ID": "KABQ", "RWY_ID": "08/26", "SURFACE": "1", "RWY_OPER": "2"},
+                    },
+                    {
+                        "type": "Feature",
+                        "geometry": _aeqd_geom_to_geojson(Polygon([(-400, 60), (400, 60), (400, 100), (-400, 100)]), trk_lon, trk_lat),
+                        "properties": {"FAA_ID": "TRK", "ICAO_ID": "KTRK", "RWY_ID": "11/29", "SURFACE": "1", "RWY_OPER": "2"},
+                    },
+                    {
+                        "type": "Feature",
+                        "geometry": _aeqd_geom_to_geojson(Polygon([(-300, -15), (300, -15), (300, 15), (-300, 15)]), haf_lon, haf_lat),
+                        "properties": {"FAA_ID": "HAF", "ICAO_ID": "KHAF", "RWY_ID": "12/30", "SURFACE": "1", "RWY_OPER": "2"},
+                    },
+                ],
+            )
+            am_aprons_raw = _write_fc(
+                os.path.join(tmpdir, "am_aprons_raw.geojson"),
+                [
+                    {
+                        "type": "Feature",
+                        "geometry": _aeqd_geom_to_geojson(Polygon([(-100, 40), (100, 40), (100, 140), (-100, 140)]), abq_lon, abq_lat),
+                        "properties": {"FAA_ID": "ABQ", "ICAO_ID": "KABQ", "DESIGNATOR": "MAIN", "SURFACE": "1", "APRON_OPER": "2"},
+                    }
+                ],
+            )
+            am_twys_raw = _write_fc(
+                os.path.join(tmpdir, "am_taxiways_raw.geojson"),
+                [
+                    {
+                        "type": "Feature",
+                        "geometry": _aeqd_geom_to_geojson(Polygon([(-200, 20), (200, 20), (200, 40), (-200, 40)]), abq_lon, abq_lat),
+                        "properties": {"FAA_ID": "ABQ", "ICAO_ID": "KABQ", "DESIGNATOR": "A", "SURFACE": "1", "TWY_OPER": "2"},
+                    }
+                ],
+            )
+            am_hotspots_raw = _write_fc(
+                os.path.join(tmpdir, "am_hotspots_raw.geojson"),
+                [
+                    {
+                        "type": "Feature",
+                        "geometry": _aeqd_geom_to_geojson(Polygon([(-30, 10), (30, 10), (30, 60), (-30, 60)]), abq_lon, abq_lat),
+                        "properties": {"FAA_ID": "ABQ", "ICAO_ID": "KABQ", "HOT_ID": "1", "CS_TEXT": "AM authoritative HS 1"},
+                    }
+                ],
+            )
+            # DTPP hotspots: KABQ duplicate (MUST BE SUPPRESSED), KTRK HS 1 (KEPT)
+            dtpp_hotspots_raw = _write_fc(
+                os.path.join(tmpdir, "dtpp_hotspots_raw.geojson"),
+                [
+                    {
+                        "type": "Feature",
+                        "geometry": _aeqd_geom_to_geojson(Polygon([(-25, 15), (25, 15), (25, 55), (-25, 55)]), abq_lon, abq_lat),
+                        "properties": {"airport_id": "KABQ", "hot_id": "HS 1", "description": "DTPP duplicate", "source": "DTPP"},
+                    },
+                    {
+                        "type": "Feature",
+                        "geometry": _aeqd_geom_to_geojson(Polygon([(-20, 0), (20, 0), (20, 30), (-20, 30)]), trk_lon, trk_lat),
+                        "properties": {"airport_id": "KTRK", "hot_id": "HS 1", "description": "Converging twy", "source": "DTPP"},
+                    },
+                ],
+            )
+            # KTRK DTPP pavement: main ramp/twy x in [-200, 200], y in [-20, 20] + overlap onto runway (to test subtraction)
+            # + overlap onto OSM stopway x in [400, 460], y in [60, 100] (to test stopway subtraction)
+            trk_dtpp_main = Polygon([(-200, -20), (200, -20), (200, 20), (-200, 20)])
+            trk_dtpp_on_rwy = Polygon([(-50, 60), (50, 60), (50, 100), (-50, 100)])
+            trk_dtpp_on_stp = Polygon([(400, 60), (460, 60), (460, 100), (400, 100)])
+            dtpp_pavement_raw = _write_fc(
+                os.path.join(tmpdir, "dtpp_pavement_raw.geojson"),
+                [
+                    # KABQ duplicate (MUST BE SUPPRESSED)
+                    {
+                        "type": "Feature",
+                        "geometry": _aeqd_geom_to_geojson(Polygon([(-150, 30), (150, 30), (150, 160), (-150, 160)]), abq_lon, abq_lat),
+                        "properties": {"airport_id": "KABQ", "source": "DTPP"},
+                    },
+                    {
+                        "type": "Feature",
+                        "geometry": _aeqd_geom_to_geojson(unary_union([trk_dtpp_main, trk_dtpp_on_rwy, trk_dtpp_on_stp]), trk_lon, trk_lat),
+                        "properties": {"airport_id": "KTRK", "source": "DTPP"},
+                    },
+                ],
+            )
+            osm_polys_raw = _write_fc(
+                os.path.join(tmpdir, "osm_polys.geojson"),
+                [
+                    # KTRK shifted old apron (2m overhang beyond DTPP -> MUST BE DROPPED, zero sliver!)
+                    {
+                        "type": "Feature",
+                        "geometry": _aeqd_geom_to_geojson(Polygon([(-202, -22), (202, -22), (202, 22), (-202, 22)]), trk_lon, trk_lat),
+                        "properties": {"aeroway": "apron", "name": "Shifted Old Ramp"},
+                    },
+                    # KTRK long thin strip (2.5m past 4.5m buffer => ~500 m2, compactness ~1.23 < 2.5 -> DROPPED!)
+                    {
+                        "type": "Feature",
+                        "geometry": _aeqd_geom_to_geojson(Polygon([(-100, 20), (100, 20), (100, 27), (-100, 27)]), trk_lon, trk_lat),
+                        "properties": {"aeroway": "apron", "name": "Thin Sliver"},
+                    },
+                    # KTRK genuinely new ramp abutting east edge (60m x 40m = 2400 m2 -> KEPT flush to x=200!)
+                    {
+                        "type": "Feature",
+                        "geometry": _aeqd_geom_to_geojson(Polygon([(190, -20), (260, -20), (260, 20), (190, 20)]), trk_lon, trk_lat),
+                        "properties": {"aeroway": "apron", "name": "New East Ramp"},
+                    },
+                    # KHAF tier-3 OSM apron (KEPT intact)
+                    {
+                        "type": "Feature",
+                        "geometry": _aeqd_geom_to_geojson(Polygon([(-80, 30), (80, 30), (80, 100), (-80, 100)]), haf_lon, haf_lat),
+                        "properties": {"aeroway": "apron", "name": "HAF Ramp"},
+                    },
+                ],
+            )
+            osm_lines_raw = _write_fc(
+                os.path.join(tmpdir, "osm_lines.geojson"),
+                [
+                    # KTRK centerline fully covered by DTPP -> suppressed from am_taxiways, kept in taxiway_centerlines
+                    {
+                        "type": "Feature",
+                        "geometry": _aeqd_geom_to_geojson(LineString([(-180, 0), (180, 0)]), trk_lon, trk_lat),
+                        "properties": {"aeroway": "taxiway", "ref": "A", "width": "18"},
+                    },
+                    # KHAF centerline -> kept in both am_taxiways and taxiway_centerlines
+                    {
+                        "type": "Feature",
+                        "geometry": _aeqd_geom_to_geojson(LineString([(-200, 25), (200, 25)]), haf_lon, haf_lat),
+                        "properties": {"aeroway": "taxiway", "ref": "A", "width": "12"},
+                    },
+                ],
+            )
+            osm_points_raw = _write_fc(
+                os.path.join(tmpdir, "osm_points.geojson"),
+                [
+                    # KTRK OSM stopway polygon (MUST be subtracted from DTPP pavement)
+                    {
+                        "type": "Feature",
+                        "geometry": _aeqd_geom_to_geojson(trk_dtpp_on_stp, trk_lon, trk_lat),
+                        "properties": {"tag": "stopway", "ref": "29"},
+                    },
+                    # KTRK overly-wide hold-short way at x = 0 spanning y in [-40, 40] -> clipped flush to DTPP [-20, 20] (40m)
+                    {
+                        "type": "Feature",
+                        "geometry": _aeqd_geom_to_geojson(LineString([(0, -40), (0, 40)]), trk_lon, trk_lat),
+                        "properties": {"tag": "holding_position"},
+                    },
+                ],
+            )
+
+            am_rwy_fgb = os.path.join(tmpdir, "am_runways.fgb")
+            convert_am_runways(raw_path=am_rwys_raw, output=am_rwy_fgb)
+            diag_dir = os.path.join(tmpdir, "diagrams")
+            merge_runways(
+                cifp_path="",
+                cifp_labels_path="",
+                am_path=am_rwy_fgb,
+                output_path=os.path.join(tmpdir, "runways.fgb"),
+                output_labels_path=os.path.join(tmpdir, "runway_labels.fgb"),
+                nasr_runways_path="",
+                airports_path=airports_path,
+                nasr_facilities_path="",
+                diagrams_dir=diag_dir,
+            )
+            build_all_surface_layers(
+                airports_path=airports_path,
+                nasr_facilities_path="",
+                nasr_runways_path="",
+                runways_geojsonl_path=os.path.join(diag_dir, "runways.geojsonl"),
+                runways_fgb_path="",
+                am_aprons_path=am_aprons_raw,
+                am_taxiways_path=am_twys_raw,
+                am_stopways_path="",
+                am_hotspots_path=am_hotspots_raw,
+                am_windsocks_path="",
+                am_beacons_path="",
+                am_buildings_path="",
+                dof_path="",
+                dtpp_hotspots_path=dtpp_hotspots_raw,
+                dtpp_pavement_path=dtpp_pavement_raw,
+                osm_polygons_path=osm_polys_raw,
+                osm_lines_path=osm_lines_raw,
+                osm_points_path=osm_points_raw,
+                diagrams_dir=diag_dir,
+            )
+
+            aprons = _read_geojsonl(os.path.join(diag_dir, "am_aprons.geojsonl"))
+            self._assert_no_empty_or_null_props(aprons)
+            abq_aprons = [a for a in aprons if a["properties"]["airport_id"] == "KABQ"]
+            trk_aprons = [a for a in aprons if a["properties"]["airport_id"] == "KTRK"]
+            haf_aprons = [a for a in aprons if a["properties"]["airport_id"] == "KHAF"]
+
+            # AM wins exclusively at KABQ
+            self.assertEqual([a["properties"]["source"] for a in abq_aprons], ["AM"])
+
+            # KTRK has exactly 1 DTPP main surface (runway & OSM stopway subtracted!) + 1 disjoint OSM newer ramp
+            trk_dtpp = [a for a in trk_aprons if a["properties"]["source"] == "DTPP"]
+            trk_osm = [a for a in trk_aprons if a["properties"]["source"] == "OSM"]
+            self.assertEqual(len(trk_dtpp), 1)
+            self.assertEqual(trk_dtpp[0]["tippecanoe"]["minzoom"], 11)
+            trk_dtpp_aeqd = project_to_aeqd(shape(trk_dtpp[0]["geometry"]), trk_lon, trk_lat)
+            self.assertAlmostEqual(trk_dtpp_aeqd.area, 400.0 * 40.0, delta=25.0)
+            self.assertEqual(len(trk_osm), 1)
+            self.assertEqual(trk_osm[0]["properties"]["name"], "New East Ramp")
+            trk_osm_aeqd = project_to_aeqd(shape(trk_osm[0]["geometry"]), trk_lon, trk_lat)
+            self.assertAlmostEqual(trk_osm_aeqd.area, 60.0 * 40.0, delta=25.0)
+            self.assertLess(trk_osm_aeqd.intersection(trk_dtpp_aeqd).area, 2.0)
+            self.assertAlmostEqual(trk_osm_aeqd.distance(trk_dtpp_aeqd), 0.0, delta=0.2)
+
+            # KTRK buffered OSM taxiway suppressed, centerline preserved; KHAF tier-3 OSM intact
+            twys = _read_geojsonl(os.path.join(diag_dir, "am_taxiways.geojsonl"))
+            self.assertEqual([t for t in twys if t["properties"]["airport_id"] == "KTRK"], [])
+            haf_twys = [t for t in twys if t["properties"]["airport_id"] == "KHAF"]
+            self.assertEqual([t["properties"]["source"] for t in haf_twys], ["OSM"])
+            self.assertEqual([a["properties"]["source"] for a in haf_aprons], ["OSM"])
+
+            cls = _read_geojsonl(os.path.join(diag_dir, "taxiway_centerlines.geojsonl"))
+            self.assertEqual(len([c for c in cls if c["properties"]["airport_id"] == "KTRK"]), 1)
+
+            # AM_Hotspot wins over DTPP at KABQ; DTPP HS 1 emitted at KTRK
+            hots = _read_geojsonl(os.path.join(diag_dir, "hotspots.geojsonl"))
+            self._assert_no_empty_or_null_props(hots)
+            abq_hots = [h for h in hots if h["properties"]["airport_id"] == "KABQ"]
+            trk_hots = [h for h in hots if h["properties"]["airport_id"] == "KTRK"]
+            self.assertEqual(len(abq_hots), 1)
+            self.assertEqual(abq_hots[0]["properties"]["source"], "AM")
+            self.assertEqual(len(trk_hots), 1)
+            self.assertEqual(trk_hots[0]["properties"]["source"], "DTPP")
+            self.assertEqual(trk_hots[0]["properties"]["hot_id"], "HS 1")
+            self.assertEqual(trk_hots[0]["tippecanoe"]["minzoom"], 12)
+
+            # Hold-short bar clipped flush to KTRK DTPP pavement (40 m span y in [-20, 20])
+            holds = _read_geojsonl(os.path.join(diag_dir, "hold_shorts.geojsonl"))
+            self.assertEqual(len(holds), 1)
+            bar_aeqd = project_to_aeqd(shape(holds[0]["geometry"]), trk_lon, trk_lat)
+            self.assertAlmostEqual(bar_aeqd.length, 40.0, delta=0.3)
+            self.assertTrue(bar_aeqd.difference(trk_dtpp_aeqd.buffer(0.2)).is_empty)
+
+    def test_9_project_aeqd_to_snapped_wgs84_eliminates_rounding_invalidity(self) -> None:
+        """Verify 1e-6 deg topological snapping produces valid Polygon/MultiPolygon after 6-decimal GeoJSON rounding."""
+        from src.diagrams import geometry_to_rounded_geojson
+        from src.diagrams.build_surface import _project_aeqd_to_snapped_wgs84
+
+        lon0, lat0 = -104.8536, 39.5794
+        # Sub-0.1m pinched neck mimics the real KAPA/KBNA rounding self-intersection mode.
+        pinched = Polygon(
+            [
+                (-100.0, -50.0),
+                (100.0, -50.0),
+                (100.0, 50.0),
+                (0.02, 50.0),
+                (0.02, 0.01),
+                (0.0, 0.01),
+                (0.0, 50.0),
+                (-100.0, 50.0),
+            ]
+        )
+        snapped = _project_aeqd_to_snapped_wgs84(pinched, lon0, lat0)
+        self.assertIsNotNone(snapped)
+        assert snapped is not None
+        self.assertTrue(snapped.is_valid)
+        rounded = geometry_to_rounded_geojson(snapped, decimals=6)
+        self.assertIsNotNone(rounded)
+        assert rounded is not None
+        self.assertTrue(shape(rounded).is_valid)
 
 
 if __name__ == "__main__":
