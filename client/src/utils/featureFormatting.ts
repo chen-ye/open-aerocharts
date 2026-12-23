@@ -530,8 +530,11 @@ export function formatFeatureForInspector(
 	feature: InspectableFeature,
 ): FormattedFeature {
 	const rawLayer = feature.sourceLayer || feature.layer?.id || "";
-	const title = LAYER_TITLES[rawLayer] ?? (rawLayer || "Feature");
 	const props = feature.properties ?? {};
+	const title =
+		rawLayer === "am_aprons" && props.source === "DTPP"
+			? "Paved Surface"
+			: (LAYER_TITLES[rawLayer] ?? (rawLayer || "Feature"));
 	const badges = extractFeatureBadges(rawLayer, props);
 	const isAirportOrDiagram =
 		rawLayer === "airports" || DIAGRAM_LAYERS.has(rawLayer);

@@ -211,6 +211,7 @@ export const AeroMap: React.FC<AeroMapProps> = ({
 	const accentTextColor = isDarkMap ? indigoDark.indigo11 : indigo.indigo11;
 	const waypointTextColor = isDarkMap ? grayDark.gray11 : gray.gray11;
 	const obstacleTextColor = isDarkMap ? purpleDark.purple11 : purple.purple11;
+	const diagramInkColor = isDarkMap ? slateDark.slate11 : slate.slate12;
 
 	const mapRef = React.useRef<Maplibre | null>(null);
 
@@ -605,8 +606,12 @@ export const AeroMap: React.FC<AeroMapProps> = ({
 
 			const missingIcons =
 				!map.hasImage("apt-ifr-civil") ||
-				!map.hasImage("diag-windsock") ||
-				!map.hasImage("diag-atc-tower") ||
+				!map.hasImage("diag-windsock-light") ||
+				!map.hasImage("diag-windsock-dark") ||
+				!map.hasImage("diag-windsock-lit-light") ||
+				!map.hasImage("diag-windsock-lit-dark") ||
+				!map.hasImage("diag-atc-tower-light") ||
+				!map.hasImage("diag-atc-tower-dark") ||
 				!map.hasImage("airway-bg-blue") ||
 				!map.hasImage("diag-twy-badge") ||
 				!map.hasImage("pat-wind-farm");
@@ -2374,7 +2379,9 @@ export const AeroMap: React.FC<AeroMapProps> = ({
 										beforeId="anchor-diagrams-markings"
 										minzoom={13}
 										paint={{
-											"fill-color": isDarkMap ? cyanDark.cyan9 : cyan.cyan9,
+											"fill-color": isDarkMap
+												? slateDark.slate11
+												: slate.slate11,
 											"fill-opacity": 0.22,
 										}}
 									/>
@@ -2386,7 +2393,7 @@ export const AeroMap: React.FC<AeroMapProps> = ({
 										beforeId="anchor-diagrams-markings"
 										minzoom={13}
 										paint={{
-											"line-color": isDarkMap ? "#e0f2fe" : cyan.cyan11,
+											"line-color": diagramInkColor,
 											"line-width": 1.4,
 											"line-opacity": 0.9,
 										}}
@@ -2843,7 +2850,7 @@ export const AeroMap: React.FC<AeroMapProps> = ({
 											"text-ignore-placement": false,
 										}}
 										paint={{
-											"text-color": isDarkMap ? cyanDark.cyan11 : cyan.cyan11,
+											"text-color": diagramInkColor,
 											"text-halo-color": haloColor,
 											"text-halo-width": 1.4,
 										}}
@@ -2859,8 +2866,12 @@ export const AeroMap: React.FC<AeroMapProps> = ({
 											"icon-image": [
 												"case",
 												["boolean", ["get", "lit"], false],
-												"diag-windsock-lit",
-												"diag-windsock",
+												isDarkMap
+													? "diag-windsock-lit-dark"
+													: "diag-windsock-lit-light",
+												isDarkMap
+													? "diag-windsock-dark"
+													: "diag-windsock-light",
 											] as unknown as maplibregl.ExpressionSpecification,
 											"icon-size": [
 												"interpolate",
@@ -2898,7 +2909,9 @@ export const AeroMap: React.FC<AeroMapProps> = ({
 												1,
 												2,
 											] as unknown as maplibregl.ExpressionSpecification,
-											"icon-image": "diag-atc-tower",
+											"icon-image": isDarkMap
+												? "diag-atc-tower-dark"
+												: "diag-atc-tower-light",
 											"icon-size": [
 												"interpolate",
 												["linear"],
@@ -2940,7 +2953,7 @@ export const AeroMap: React.FC<AeroMapProps> = ({
 											"text-optional": true,
 										}}
 										paint={{
-											"text-color": isDarkMap ? cyanDark.cyan11 : cyan.cyan11,
+											"text-color": diagramInkColor,
 											"text-halo-color": haloColor,
 											"text-halo-width": 1.5,
 										}}
@@ -2959,7 +2972,9 @@ export const AeroMap: React.FC<AeroMapProps> = ({
 											["!=", ["get", "source"], "AM"],
 										]}
 										layout={{
-											"icon-image": "diag-atc-tower",
+											"icon-image": isDarkMap
+												? "diag-atc-tower-dark"
+												: "diag-atc-tower-light",
 											"icon-size": 0.6,
 											"icon-allow-overlap": false,
 											"icon-ignore-placement": false,
@@ -2974,7 +2989,7 @@ export const AeroMap: React.FC<AeroMapProps> = ({
 											"text-optional": true,
 										}}
 										paint={{
-											"text-color": isDarkMap ? cyanDark.cyan11 : cyan.cyan11,
+											"text-color": diagramInkColor,
 											"text-halo-color": haloColor,
 											"text-halo-width": 1.5,
 										}}

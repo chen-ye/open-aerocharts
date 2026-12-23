@@ -3,8 +3,9 @@ import {
 	crimson,
 	cyan,
 	indigo,
-	orange,
 	plum,
+	slate,
+	slateDark,
 	teal,
 } from "@radix-ui/colors";
 import type { Map as Maplibre } from "maplibre-gl";
@@ -46,9 +47,9 @@ const colorMap = {
 	"obs-wind-turbine": plum.plum9,
 	"obs-major-lit": plum.plum9,
 	"obs-minor-lit": plum.plum9,
-	"diag-atc-tower": cyan.cyan9,
-	"diag-windsock": orange.orange9,
-	"diag-windsock-lit": orange.orange9,
+	"diag-atc-tower": slate.slate12,
+	"diag-windsock": slate.slate12,
+	"diag-windsock-lit": slate.slate12,
 };
 
 type CachedIcon = {
@@ -104,6 +105,12 @@ const CYAN_ICON_IDS = new Set([
 	"nav-ndb",
 	"apt-ifr-civil",
 	"apt-civil-paved-small",
+]);
+
+const CHART_INK_ICON_IDS = new Set([
+	"diag-atc-tower",
+	"diag-windsock",
+	"diag-windsock-lit",
 ]);
 
 function wrapSvgWithHalo(
@@ -174,6 +181,19 @@ function buildIconsForTheme(
 				.replace(/stroke="currentColor"/g, `stroke="${hex}"`);
 
 			enqueue(`${id}-cyan`, cyanSvg);
+		}
+
+		// Generate Light/Dark Neutral Chart-Ink Variants for Airport Diagrams
+		if (CHART_INK_ICON_IDS.has(id)) {
+			const lightSvg = finalSvg
+				.replace(/fill="currentColor"/g, `fill="${slate.slate12}"`)
+				.replace(/stroke="currentColor"/g, `stroke="${slate.slate12}"`);
+			enqueue(`${id}-light`, lightSvg);
+
+			const darkSvg = finalSvg
+				.replace(/fill="currentColor"/g, `fill="${slateDark.slate11}"`)
+				.replace(/stroke="currentColor"/g, `stroke="${slateDark.slate11}"`);
+			enqueue(`${id}-dark`, darkSvg);
 		}
 	}
 

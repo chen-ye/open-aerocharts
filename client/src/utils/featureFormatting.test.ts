@@ -215,6 +215,32 @@ test("formatFeatureForInspector formats hotspots, towers, gates, hold_shorts, an
 		closedApron.entries.find((e) => e.key === "apron_oper")?.value,
 		"Closed",
 	);
+	assert.equal(closedApron.title, "Apron");
+});
+
+test("formatFeatureForInspector titles DTPP am_aprons as Paved Surface while preserving AM/OSM Apron title", () => {
+	const dtppSurface = formatFeatureForInspector({
+		sourceLayer: "am_aprons",
+		properties: {
+			airport_id: "KOAK",
+			source: "DTPP",
+		},
+	});
+	assert.equal(dtppSurface.title, "Paved Surface");
+	assert.equal(
+		dtppSurface.entries.find((e) => e.key === "source")?.value,
+		"DTPP",
+	);
+
+	const osmApron = formatFeatureForInspector({
+		sourceLayer: "am_aprons",
+		properties: {
+			airport_id: "KHAF",
+			source: "OSM",
+		},
+	});
+	assert.equal(osmApron.title, "Apron");
+	assert.equal(osmApron.entries.find((e) => e.key === "source")?.value, "OSM");
 });
 
 test("formatFeatureForInspector summarizes runway end1/end2 ILS & displaced thresholds and omits raw endpoint coords/rank", () => {
