@@ -62,10 +62,10 @@ def project_to_aeqd(geom: BaseGeometry, lon0: float, lat0: float) -> BaseGeometr
     def _fwd(coords: np.ndarray) -> np.ndarray:
         dlon = ((coords[:, 0] - lon0 + 180.0) % 360.0 - 180.0) * DEG_TO_RAD
         dlat = (coords[:, 1] - lat0) * DEG_TO_RAD
-        phi_mid = 0.5 * (coords[:, 1] + lat0) * DEG_TO_RAD
-        cos_mid = np.cos(phi_mid)
-        x = dlon * n_rad * cos_mid
-        y = dlat * m_rad - 0.5 * n_rad * np.sin(phi_mid) * cos_mid * (dlon * dlon)
+        phi = coords[:, 1] * DEG_TO_RAD
+        cos_phi = np.cos(phi)
+        x = dlon * n_rad * cos_phi
+        y = dlat * m_rad + 0.5 * n_rad * np.sin(phi) * cos_phi * (dlon * dlon)
         return np.column_stack((x, y))
 
     return shapely.transform(geom, _fwd)
@@ -80,10 +80,10 @@ def project_array_to_aeqd(geoms: np.ndarray, lon0: float, lat0: float) -> np.nda
     def _fwd(coords: np.ndarray) -> np.ndarray:
         dlon = ((coords[:, 0] - lon0 + 180.0) % 360.0 - 180.0) * DEG_TO_RAD
         dlat = (coords[:, 1] - lat0) * DEG_TO_RAD
-        phi_mid = 0.5 * (coords[:, 1] + lat0) * DEG_TO_RAD
-        cos_mid = np.cos(phi_mid)
-        x = dlon * n_rad * cos_mid
-        y = dlat * m_rad - 0.5 * n_rad * np.sin(phi_mid) * cos_mid * (dlon * dlon)
+        phi = coords[:, 1] * DEG_TO_RAD
+        cos_phi = np.cos(phi)
+        x = dlon * n_rad * cos_phi
+        y = dlat * m_rad + 0.5 * n_rad * np.sin(phi) * cos_phi * (dlon * dlon)
         return np.column_stack((x, y))
 
     return shapely.transform(geoms, _fwd)
@@ -97,13 +97,13 @@ def project_from_aeqd(geom: BaseGeometry, lon0: float, lat0: float) -> BaseGeome
 
     def _inv(xy: np.ndarray) -> np.ndarray:
         lat1 = lat0 + (xy[:, 1] / m_rad) * RAD_TO_DEG
-        phi_mid = 0.5 * (lat1 + lat0) * DEG_TO_RAD
-        cos_mid = np.maximum(np.cos(phi_mid), 1e-9)
-        dlon = xy[:, 0] / (n_rad * cos_mid)
-        lat = lat0 + ((xy[:, 1] + 0.5 * n_rad * np.sin(phi_mid) * cos_mid * (dlon * dlon)) / m_rad) * RAD_TO_DEG
-        phi_mid2 = 0.5 * (lat + lat0) * DEG_TO_RAD
-        cos_mid2 = np.maximum(np.cos(phi_mid2), 1e-9)
-        lon = lon0 + (xy[:, 0] / (n_rad * cos_mid2)) * RAD_TO_DEG
+        phi1 = lat1 * DEG_TO_RAD
+        cos_phi1 = np.maximum(np.cos(phi1), 1e-9)
+        dlon = xy[:, 0] / (n_rad * cos_phi1)
+        lat = lat0 + ((xy[:, 1] - 0.5 * n_rad * np.sin(phi1) * cos_phi1 * (dlon * dlon)) / m_rad) * RAD_TO_DEG
+        phi2 = lat * DEG_TO_RAD
+        cos_phi2 = np.maximum(np.cos(phi2), 1e-9)
+        lon = lon0 + (xy[:, 0] / (n_rad * cos_phi2)) * RAD_TO_DEG
         return np.column_stack((lon, lat))
 
     return shapely.transform(geom, _inv)

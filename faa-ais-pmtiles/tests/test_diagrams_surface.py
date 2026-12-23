@@ -1815,6 +1815,34 @@ class TestDiagramsSurfaceSynthesis(unittest.TestCase):
             by_apt = {h["properties"]["airport_id"]: h["properties"]["source"] for h in hots}
             self.assertEqual(by_apt, {"KABQ": "AM", "KTRK": "DTPP"})
 
+    def test_11_aeqd_projection_roundtrip_and_geod_accuracy(self) -> None:
+        """Verify parallel-curvature sign and phi-evaluated parallel radius against WGS84 Geod."""
+        import math
+
+        from pyproj import Geod
+
+        from src.diagrams import project_array_to_aeqd
+
+        geod = Geod(ellps="WGS84")
+        lon0, lat0 = -122.375, 37.619
+        for dlon, dlat in [(-0.02, -0.02), (-0.02, 0.02), (0.02, -0.02), (0.02, 0.02), (0.02, 0.0), (0.0, 0.02)]:
+            lon, lat = lon0 + dlon, lat0 + dlat
+            pt_wgs = Point(lon, lat)
+            pt_xy = project_to_aeqd(pt_wgs, lon0, lat0)
+            arr_xy = project_array_to_aeqd([pt_wgs], lon0, lat0)[0]
+            self.assertAlmostEqual(pt_xy.x, arr_xy.x, places=9)
+            self.assertAlmostEqual(pt_xy.y, arr_xy.y, places=9)
+
+            az_fwd, _az_back, dist_m = geod.inv(lon0, lat0, lon, lat)
+            gx = dist_m * math.sin(math.radians(az_fwd))
+            gy = dist_m * math.cos(math.radians(az_fwd))
+            err_m = math.hypot(pt_xy.x - gx, pt_xy.y - gy)
+            self.assertLess(err_m, 0.05, f"AEQD error {err_m:.4f}m at ({dlon}, {dlat}) exceeded 0.05m")
+
+            back = project_from_aeqd(pt_xy, lon0, lat0)
+            _, _, rt_err_m = geod.inv(lon, lat, back.x, back.y)
+            self.assertLess(rt_err_m, 0.005, f"AEQD round-trip error {rt_err_m:.6f}m at ({dlon}, {dlat}) exceeded 0.005m")
+
 
 if __name__ == "__main__":
     unittest.main()

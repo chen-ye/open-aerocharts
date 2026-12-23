@@ -1213,6 +1213,8 @@ def _snap_graticule_hairlines(
     lon0: float,
     lat0: float,
     tol_pt: float = _GRATICULE_SNAP_TOL_PT,
+    rwy_count: int = 0,
+    init_weak: bool = False,
 ) -> tuple[int, list[tuple[tuple[float, float], tuple[float, float], float, float]]]:
     """Snap projected `30"`/`60"` meridians and parallels to `0.39 pt` hairlines.
 
@@ -1238,89 +1240,120 @@ def _snap_graticule_hairlines(
     if (lon_end - lon_start) > 40 or (lat_end - lat_start) > 40:
         return 0, []
 
+    # Per-line matched constraints and pre-snap signed residuals for consistency gating.
+    line_records: list[tuple[str, float, float, list[tuple[tuple[float, float], tuple[float, float], float, float]]]] = []
+
+    def _collect_axis_matches(
+        axis: str,
+        indices: range,
+        is_meridian: bool,
+    ) -> None:
+        for idx in indices:
+            coord_g = idx * _GRATICULE_STEP_DEG
+            if is_meridian:
+                p_a = project_to_aeqd(Point(coord_g, min_lat), lon0, lat0)
+                p_b = project_to_aeqd(Point(coord_g, max_lat), lon0, lat0)
+            else:
+                p_a = project_to_aeqd(Point(min_lon, coord_g), lon0, lat0)
+                p_b = project_to_aeqd(Point(max_lon, coord_g), lon0, lat0)
+            a_pdf = apply_affine_pt(inv, float(p_a.x), float(p_a.y))
+            b_pdf = apply_affine_pt(inv, float(p_b.x), float(p_b.y))
+            dx, dy = b_pdf[0] - a_pdf[0], b_pdf[1] - a_pdf[1]
+            seg_len = math.hypot(dx, dy)
+            if seg_len < 1e-6:
+                continue
+            ux_p, uy_p = dx / seg_len, dy / seg_len
+            ang = math.degrees(math.atan2(dy, dx)) % 180.0
+            nx_p, ny_p = -uy_p, ux_p
+
+            matched_segs: list[GraticuleSegment] = []
+            for h in hairlines:
+                if _ang_diff_180(h.angle_deg, ang) > 2.5:
+                    continue
+                d1 = abs((h.p1[0] - a_pdf[0]) * nx_p + (h.p1[1] - a_pdf[1]) * ny_p)
+                d2 = abs((h.p2[0] - a_pdf[0]) * nx_p + (h.p2[1] - a_pdf[1]) * ny_p)
+                if max(d1, d2) <= tol_pt:
+                    matched_segs.append(h)
+
+            if not matched_segs:
+                continue
+
+            # Reject short isolated 30" tick dashes / crosshairs; keep only full-length or clustered collinear lines.
+            max_len_pt = max(h.length_pt for h in matched_segs)
+            s_vals = [(pt[0] - a_pdf[0]) * ux_p + (pt[1] - a_pdf[1]) * uy_p for h in matched_segs for pt in (h.p1, h.p2)]
+            span_pt = max(s_vals) - min(s_vals)
+            if max_len_pt < 15.0 and span_pt < 40.0:
+                continue
+
+            total_len_pt = sum(h.length_pt for h in matched_segs)
+            if rwy_count >= 2:
+                # Cap individual weight at <= 0.75 and normalize across dashed segments of the same line.
+                seg_w = min(0.75, (0.75 * min(1.0, total_len_pt / 60.0)) / max(1, len(matched_segs)))
+            else:
+                seg_w = 3.0
+
+            line_constraints: list[tuple[tuple[float, float], tuple[float, float], float, float]] = []
+            line_res_m: list[float] = []
+            line_pos_m: list[float] = []
+            for h in matched_segs:
+                for pt_pdf in (h.p1, h.p2):
+                    aeqd_est = apply_affine_pt(m, pt_pdf[0], pt_pdf[1])
+                    wgs_est = project_from_aeqd(Point(aeqd_est[0], aeqd_est[1]), lon0, lat0)
+                    if is_meridian:
+                        true_pt = project_to_aeqd(Point(coord_g, float(wgs_est.y)), lon0, lat0)
+                        t_step = project_to_aeqd(Point(coord_g, float(wgs_est.y) + 0.001), lon0, lat0)
+                        tx, ty = float(t_step.x - true_pt.x), float(t_step.y - true_pt.y)
+                        tn = math.hypot(tx, ty)
+                        if tn < 1e-6:
+                            continue
+                        enx, eny = ty / tn, -tx / tn
+                    else:
+                        true_pt = project_to_aeqd(Point(float(wgs_est.x), coord_g), lon0, lat0)
+                        t_step = project_to_aeqd(Point(float(wgs_est.x) + 0.001, coord_g), lon0, lat0)
+                        tx, ty = float(t_step.x - true_pt.x), float(t_step.y - true_pt.y)
+                        tn = math.hypot(tx, ty)
+                        if tn < 1e-6:
+                            continue
+                        enx, eny = -ty / tn, tx / tn
+                    rhs = enx * float(true_pt.x) + eny * float(true_pt.y)
+                    line_res_m.append((enx * aeqd_est[0] + eny * aeqd_est[1]) - rhs)
+                    line_pos_m.append(rhs)
+                    line_constraints.append((pt_pdf, (enx, eny), rhs, seg_w))
+
+            if line_constraints:
+                line_records.append((axis, float(np.median(line_pos_m)), float(np.median(line_res_m)), line_constraints))
+
+    _collect_axis_matches("lon", range(lon_start, lon_end + 1), is_meridian=True)
+    _collect_axis_matches("lat", range(lat_start, lat_end + 1), is_meridian=False)
+
+    if not line_records:
+        return 0, []
+
+    if not init_weak:
+        for axis in ("lon", "lat"):
+            axis_recs = [r for r in line_records if r[0] == axis]
+            if not axis_recs:
+                continue
+            med_shift = float(np.median([r[2] for r in axis_recs]))
+            if abs(med_shift) > 2.5:
+                return 0, []
+            if len(axis_recs) >= 2:
+                pos = np.asarray([r[1] for r in axis_recs], dtype=np.float64)
+                res = np.asarray([r[2] for r in axis_recs], dtype=np.float64)
+                pos_span = float(pos.max() - pos.min())
+                if pos_span >= 50.0:
+                    pos_c = pos - float(pos.mean())
+                    denom = float(np.dot(pos_c, pos_c))
+                    if denom > 1e-6:
+                        scale_err = float(np.dot(pos_c, res - float(res.mean())) / denom)
+                        if abs(scale_err) > 0.0025:
+                            return 0, []
+
     constraints: list[tuple[tuple[float, float], tuple[float, float], float, float]] = []
-    snapped_lines = 0
+    for _axis, _pos, _res, l_cons in line_records:
+        constraints.extend(l_cons)
 
-    # Meridians (constant lon).
-    for idx in range(lon_start, lon_end + 1):
-        lon_g = idx * _GRATICULE_STEP_DEG
-        p_s = project_to_aeqd(Point(lon_g, min_lat), lon0, lat0)
-        p_n = project_to_aeqd(Point(lon_g, max_lat), lon0, lat0)
-        a_pdf = apply_affine_pt(inv, float(p_s.x), float(p_s.y))
-        b_pdf = apply_affine_pt(inv, float(p_n.x), float(p_n.y))
-        dx, dy = b_pdf[0] - a_pdf[0], b_pdf[1] - a_pdf[1]
-        seg_len = math.hypot(dx, dy)
-        if seg_len < 1e-6:
-            continue
-        ang = math.degrees(math.atan2(dy, dx)) % 180.0
-        nx_p, ny_p = -dy / seg_len, dx / seg_len
-
-        matched_segs: list[GraticuleSegment] = []
-        for h in hairlines:
-            if _ang_diff_180(h.angle_deg, ang) > 2.5:
-                continue
-            d1 = abs((h.p1[0] - a_pdf[0]) * nx_p + (h.p1[1] - a_pdf[1]) * ny_p)
-            d2 = abs((h.p2[0] - a_pdf[0]) * nx_p + (h.p2[1] - a_pdf[1]) * ny_p)
-            if max(d1, d2) <= tol_pt:
-                matched_segs.append(h)
-
-        if matched_segs:
-            snapped_lines += 1
-            for h in matched_segs:
-                for pt_pdf in (h.p1, h.p2):
-                    aeqd_est = apply_affine_pt(m, pt_pdf[0], pt_pdf[1])
-                    wgs_est = project_from_aeqd(Point(aeqd_est[0], aeqd_est[1]), lon0, lat0)
-                    true_pt = project_to_aeqd(Point(lon_g, float(wgs_est.y)), lon0, lat0)
-                    # Local meridian tangent -> unit normal pointing East.
-                    t_north = project_to_aeqd(Point(lon_g, float(wgs_est.y) + 0.001), lon0, lat0)
-                    tx, ty = float(t_north.x - true_pt.x), float(t_north.y - true_pt.y)
-                    tn = math.hypot(tx, ty)
-                    if tn < 1e-6:
-                        continue
-                    enx, eny = ty / tn, -tx / tn
-                    rhs = enx * float(true_pt.x) + eny * float(true_pt.y)
-                    constraints.append((pt_pdf, (enx, eny), rhs, 3.0))
-
-    # Parallels (constant lat).
-    for idx in range(lat_start, lat_end + 1):
-        lat_g = idx * _GRATICULE_STEP_DEG
-        p_w = project_to_aeqd(Point(min_lon, lat_g), lon0, lat0)
-        p_e = project_to_aeqd(Point(max_lon, lat_g), lon0, lat0)
-        a_pdf = apply_affine_pt(inv, float(p_w.x), float(p_w.y))
-        b_pdf = apply_affine_pt(inv, float(p_e.x), float(p_e.y))
-        dx, dy = b_pdf[0] - a_pdf[0], b_pdf[1] - a_pdf[1]
-        seg_len = math.hypot(dx, dy)
-        if seg_len < 1e-6:
-            continue
-        ang = math.degrees(math.atan2(dy, dx)) % 180.0
-        nx_p, ny_p = -dy / seg_len, dx / seg_len
-
-        matched_segs = []
-        for h in hairlines:
-            if _ang_diff_180(h.angle_deg, ang) > 2.5:
-                continue
-            d1 = abs((h.p1[0] - a_pdf[0]) * nx_p + (h.p1[1] - a_pdf[1]) * ny_p)
-            d2 = abs((h.p2[0] - a_pdf[0]) * nx_p + (h.p2[1] - a_pdf[1]) * ny_p)
-            if max(d1, d2) <= tol_pt:
-                matched_segs.append(h)
-
-        if matched_segs:
-            snapped_lines += 1
-            for h in matched_segs:
-                for pt_pdf in (h.p1, h.p2):
-                    aeqd_est = apply_affine_pt(m, pt_pdf[0], pt_pdf[1])
-                    wgs_est = project_from_aeqd(Point(aeqd_est[0], aeqd_est[1]), lon0, lat0)
-                    true_pt = project_to_aeqd(Point(float(wgs_est.x), lat_g), lon0, lat0)
-                    t_east = project_to_aeqd(Point(float(wgs_est.x) + 0.001, lat_g), lon0, lat0)
-                    tx, ty = float(t_east.x - true_pt.x), float(t_east.y - true_pt.y)
-                    tn = math.hypot(tx, ty)
-                    if tn < 1e-6:
-                        continue
-                    enx, eny = -ty / tn, tx / tn
-                    rhs = enx * float(true_pt.x) + eny * float(true_pt.y)
-                    constraints.append((pt_pdf, (enx, eny), rhs, 3.0))
-
-    return snapped_lines, constraints
+    return len(line_records), constraints
 
 
 def _load_osm_ramp_centroids(
@@ -1661,15 +1694,56 @@ def _refine_6dof_huber(
     rows_b: list[float] = []
     base_w: list[float] = []
 
-    # 1. Runway ribbon side-edge normal constraints (immune to along-axis displaced thresholds / blast pads).
+    # 1. Runway ribbon constraints: use centerline midlines when PDF runway width deviates >5% from NASR
+    # on multi-runway plates so widened PDF runways cannot shrink the airport during refinement.
     ref_boundary = ref.rwy_union_aeqd.boundary
+    scale_init = decompose_affine(m_init)["scale_m_per_pt"]
+    multi_rwy = len(ribbons) >= 2
+    matched_ref_for_rib: list[RefRunway | None] = []
     for rib in ribbons:
+        ap1 = apply_affine_pt(m_init, rib.p1[0], rib.p1[1])
+        ap2 = apply_affine_pt(m_init, rib.p2[0], rib.p2[1])
+        best_rr: RefRunway | None = None
+        best_d = float("inf")
+        for rr in ref.runways:
+            d_dir = math.hypot(ap1[0] - rr.p1[0], ap1[1] - rr.p1[1]) + math.hypot(ap2[0] - rr.p2[0], ap2[1] - rr.p2[1])
+            d_rev = math.hypot(ap1[0] - rr.p2[0], ap1[1] - rr.p2[1]) + math.hypot(ap2[0] - rr.p1[0], ap2[1] - rr.p1[1])
+            d_avg = min(d_dir, d_rev) * 0.5
+            if d_avg <= 35.0 and d_avg < best_d:
+                best_d = d_avg
+                best_rr = rr
+        matched_ref_for_rib.append(best_rr)
+
+    for rib, rr_match in zip(ribbons, matched_ref_for_rib, strict=True):
         rad = math.radians(rib.angle_deg)
         ux, uy = math.cos(rad), math.sin(rad)
         nx_p, ny_p = -uy, ux
         hw = 0.5 * rib.width_pt
-        # Sample along both long parallel edges (skip the outermost 10% near thresholds).
         steps = max(3, min(18, int(math.ceil(rib.length_pt / 10.0))))
+
+        use_centerline = False
+        if multi_rwy and rr_match is not None and rr_match.width_m > 0.0:
+            pdf_width_m = rib.width_pt * scale_init
+            if abs(pdf_width_m - rr_match.width_m) / rr_match.width_m > 0.05:
+                use_centerline = True
+
+        if use_centerline and rr_match is not None:
+            anx = m_init[0] * nx_p + m_init[1] * ny_p
+            any_ = m_init[3] * nx_p + m_init[4] * ny_p
+            an = math.hypot(anx, any_)
+            if an >= 1e-6:
+                enx, eny = anx / an, any_ / an
+                rhs = enx * (0.5 * (rr_match.p1[0] + rr_match.p2[0])) + eny * (0.5 * (rr_match.p1[1] + rr_match.p2[1]))
+                for k in range(steps):
+                    t = 0.1 + 0.8 * (k / max(steps - 1, 1))
+                    px = rib.p1[0] + t * (rib.p2[0] - rib.p1[0])
+                    py = rib.p1[1] + t * (rib.p2[1] - rib.p1[1])
+                    rows_a.append([enx * px, enx * py, enx, eny * px, eny * py, eny])
+                    rows_b.append(rhs)
+                    base_w.append(2.0)
+            continue
+
+        # Sample along both long parallel edges (skip the outermost 10% near thresholds).
         for side in (-1.0, 1.0):
             for k in range(steps):
                 t = 0.1 + 0.8 * (k / max(steps - 1, 1))
@@ -1696,8 +1770,8 @@ def _refine_6dof_huber(
                 rows_b.append(rhs)
                 base_w.append(1.0)
 
-    # 2. Matched runway centerline endpoint pairs (weak weight when multi-runway/graticule already lock scale).
-    end_w = 1.5 if (len(ribbons) == 1 and not grat_constraints) else 0.15
+    # 2. Matched runway centerline endpoint pairs.
+    end_w = 1.5 if (len(ribbons) == 1 and not grat_constraints) else (0.5 if multi_rwy else 0.15)
     for rib in ribbons:
         ap1 = apply_affine_pt(m_init, rib.p1[0], rib.p1[1])
         ap2 = apply_affine_pt(m_init, rib.p2[0], rib.p2[1])
@@ -1946,8 +2020,11 @@ def georeference_apd(
     init_err = _compute_median_edge_err_m(eval_ribbons, m_init, ref.rwy_union_aeqd)
 
     # Two-pass refinement: pass 1 removes initial tilt/scale drift using runway edges + graticules;
-    # pass 2 re-snaps IAC-9 0.39 pt hairlines at tighter tolerance and refines the final 6-DOF affine.
-    grat_count, grat_constraints = _snap_graticule_hairlines(hairlines, m_init, planview_bbox, ref.lon0, ref.lat0)
+    # pass 2 re-snaps IAC-9 0.39 pt hairlines at tighter tolerance only if pass 1 did not roll back.
+    init_weak = init_iou < 0.90 or not math.isfinite(init_err) or init_err > 1.0
+    grat_count, grat_constraints = _snap_graticule_hairlines(
+        hairlines, m_init, planview_bbox, ref.lon0, ref.lat0, rwy_count=len(eval_ribbons), init_weak=init_weak
+    )
     m_pass1 = _refine_6dof_huber(m_init, eval_ribbons, ref, grat_constraints)
     p1_iou = _score_affine_iou(eval_ribbons, m_pass1, ref.rwy_union_aeqd, ref.rwy_union_aeqd.area)
     p1_err = _compute_median_edge_err_m(eval_ribbons, m_pass1, ref.rwy_union_aeqd)
@@ -1955,12 +2032,16 @@ def georeference_apd(
         m_pass1 = m_init
         p1_iou = init_iou
         p1_err = init_err
-    grat_count_2, grat_constraints_2 = _snap_graticule_hairlines(hairlines, m_pass1, planview_bbox, ref.lon0, ref.lat0, tol_pt=1.5)
-    if grat_constraints_2:
-        m_final = _refine_6dof_huber(m_pass1, eval_ribbons, ref, grat_constraints_2)
-        grat_count = grat_count_2
-    else:
         m_final = m_pass1
+    else:
+        grat_count_2, grat_constraints_2 = _snap_graticule_hairlines(
+            hairlines, m_pass1, planview_bbox, ref.lon0, ref.lat0, tol_pt=1.5, rwy_count=len(eval_ribbons), init_weak=init_weak
+        )
+        if grat_constraints_2 and grat_count_2 >= grat_count:
+            m_final = _refine_6dof_huber(m_pass1, eval_ribbons, ref, grat_constraints_2)
+            grat_count = grat_count_2
+        else:
+            m_final = m_pass1
     eval_ribbons = _filter_hangar_bars(ribbons, m_final, ref)
     refined_iou = _score_affine_iou(eval_ribbons, m_final, ref.rwy_union_aeqd, ref.rwy_union_aeqd.area)
     edge_err = _compute_median_edge_err_m(eval_ribbons, m_final, ref.rwy_union_aeqd)

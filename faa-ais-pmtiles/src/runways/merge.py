@@ -113,6 +113,20 @@ def _positive_number(val: Any) -> int | float | None:
     return int(rounded) if rounded.is_integer() else rounded
 
 
+def _infer_marking_from_ils_types(end_ils_types: list[tuple[bool, str | None]]) -> str | None:
+    """Infer FAA runway marking category ('PIR' or 'NPI') from approach types on a paved runway."""
+    inferred: str | None = None
+    for has_ils, ils_type in end_ils_types:
+        if not has_ils and not ils_type:
+            continue
+        tok = (ils_type or "").strip().upper()
+        if any(p in tok for p in ("ILS", "CAT", "GS")):
+            return "PIR"
+        if any(n in tok for n in ("LOC", "LDA", "SDF")) or has_ils:
+            inferred = "NPI"
+    return inferred
+
+
 def _derive_legacy_surface_type(surface_code: str | None, fallback_surface: str = "S") -> str:
     tokens = _surface_tokens(surface_code)
     if tokens:
@@ -803,6 +817,20 @@ def merge_runways(
                     bearing_2 = az_ab
                     end1_meta = meta_b
                     end2_meta = meta_a
+
+        if (
+            (marking_type is None or marking_type == "NONE")
+            and surface_type in {"H", "1"}
+            and (end1_meta["has_ils"] or end2_meta["has_ils"])
+        ):
+            promoted = _infer_marking_from_ils_types(
+                [
+                    (bool(end1_meta["has_ils"]), end1_meta["ils_type"]),
+                    (bool(end2_meta["has_ils"]), end2_meta["ils_type"]),
+                ]
+            )
+            if promoted is not None:
+                marking_type = promoted
 
         rwy_oper = rec["rwy_oper"] if source == "AM" and rec["rwy_oper"] else None
         if rank == 1 or (length is not None and length >= 6000) or source == "AM":

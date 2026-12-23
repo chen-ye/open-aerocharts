@@ -1118,6 +1118,18 @@ class TestNasrWave2RunwayAndAirportEnrichment(unittest.TestCase):
             finally:
                 os.chdir(orig_cwd)
 
+    def test_infer_marking_from_ils_types_promotes_paved_only(self) -> None:
+        from src.runways.merge import _infer_marking_from_ils_types
+
+        self.assertEqual(_infer_marking_from_ils_types([(False, None), (True, "ILS")]), "PIR")
+        self.assertEqual(_infer_marking_from_ils_types([(False, None), (True, "ILS/DME")]), "PIR")
+        self.assertEqual(_infer_marking_from_ils_types([(False, None), (True, "LOC/GS")]), "PIR")
+        self.assertEqual(_infer_marking_from_ils_types([(False, None), (True, "CAT III")]), "PIR")
+        self.assertEqual(_infer_marking_from_ils_types([(True, "LOCALIZER"), (True, "LOCALIZER")]), "NPI")
+        self.assertEqual(_infer_marking_from_ils_types([(False, None), (True, "LDA/DME")]), "NPI")
+        self.assertEqual(_infer_marking_from_ils_types([(False, None), (True, "SDF")]), "NPI")
+        self.assertIsNone(_infer_marking_from_ils_types([(False, None), (False, None)]))
+
 
 if __name__ == "__main__":
     unittest.main()
