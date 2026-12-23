@@ -628,6 +628,7 @@ def merge_runways(
     fgb_rows: list[dict[str, Any]] = []
     valid_runway_by_key: dict[tuple[str, tuple[str, ...]], dict[str, Any]] = {}
     valid_runway_by_end: dict[tuple[str, str], dict[str, Any]] = {}
+    emitted_cifp_pairs: set[tuple[str, tuple[str, ...]]] = set()
 
     for rec in records:
         cid = rec["airport_id"]
@@ -659,6 +660,8 @@ def merge_runways(
             continue
 
         pair_key = tuple(sorted({tok_a, tok_b}))
+        if source == "CIFP" and len(pair_key) == 2 and (cid, pair_key) in emitted_cifp_pairs:
+            continue
         matched_ends = list(nasr_ends_by_key.get((cid, pair_key)) or nasr_ends_by_key.get((cid, norm)) or [])
         if not matched_ends:
             for end_tok in dict.fromkeys((tok_a, tok_b)):
@@ -844,7 +847,33 @@ def merge_runways(
         )
 
         out_geom = rec["geometry"]
-        if source == "AM":
+        out_rwy_id = rec["runway_id"]
+        if source == "CIFP":
+            if len(pair_key) == 2:
+                emitted_cifp_pairs.add((cid, pair_key))
+            if rwy_meta is not None and rwy_meta.get("rwy_id") and "/" not in out_rwy_id:
+                out_rwy_id = str(rwy_meta["rwy_id"]).strip()
+            ne_a = nasr_end_by_id.get((cid, tok_a))
+            ne_b = nasr_end_by_id.get((cid, tok_b)) if tok_b != tok_a else None
+            if (
+                ne_a is not None
+                and ne_b is not None
+                and _finite_float(ne_a.get("end_lon")) is not None
+                and _finite_float(ne_a.get("end_lat")) is not None
+                and _finite_float(ne_b.get("end_lon")) is not None
+                and _finite_float(ne_b.get("end_lat")) is not None
+            ):
+                synth = _synthesize_runway_polygon(
+                    float(ne_a["end_lon"]),
+                    float(ne_a["end_lat"]),
+                    float(ne_b["end_lon"]),
+                    float(ne_b["end_lat"]),
+                    float(width or 75.0),
+                )
+                if synth is not None:
+                    out_geom = synth
+                    props["runway_id"] = out_rwy_id
+        elif source == "AM":
             c_rwy = out_geom.centroid
             rwy_aeqd = project_to_aeqd(out_geom, float(c_rwy.x), float(c_rwy.y)).simplify(0.2, preserve_topology=True)
             if not rwy_aeqd.is_empty and isinstance(rwy_aeqd, (Polygon, MultiPolygon)):

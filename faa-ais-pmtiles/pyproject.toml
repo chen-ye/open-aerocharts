@@ -31,6 +31,8 @@ build-search-index = "src.search.build_index:main"
 fetch-vfr = "src.vfr.fetch:main"
 fetch-osm = "src.osm.fetch:main"
 fetch-dtpp = "src.dtpp.fetch:main"
+dtpp-report = "src.dtpp.report:main"
+qa-oracle = "src.dtpp.oracle:main"
 spot-check = "src.tools.spot_check:main"
 list-enums = "src.tools.enums:main"
 

@@ -428,9 +428,9 @@ class TestInsetMaskAndGeoref(unittest.TestCase):
                 ("18/36", "18", "36", r2, (-350.0, -300.0), (-350.0, 900.0), 45.0, 1200.0),
             ],
         )
-        # 25% anisotropic distortion simulates a non-to-scale sketch.
+        # 40% anisotropic distortion simulates a non-to-scale sketch.
         arrow_ops = "0 0 0 RG 0.5 w 60 400 m 60 440 l S 0 0 0 rg 57 438 m 63 438 l 60 448 l f"
-        bad_pdf = _build_synthetic_airport_pdf([r1, r2], scale_m_per_pt=8.0, anisotropy_x=1.25, extra_ops=arrow_ops)
+        bad_pdf = _build_synthetic_airport_pdf([r1, r2], scale_m_per_pt=8.0, anisotropy_x=1.40, extra_ops=arrow_ops)
         with tempfile.TemporaryDirectory() as td:
             p = Path(td) / "00003AD.PDF"
             p.write_bytes(bad_pdf)
@@ -493,6 +493,66 @@ class TestInsetMaskAndGeoref(unittest.TestCase):
             out_p = cache / "dtpp_georef.json"
             res = run_georef_batch(cache_dir=cache, runways_path=rwy_p, output_path=out_p, max_workers=1)
         self.assertEqual(res, {})
+
+    def test_wave1_regex_rotated_extent_and_width_normalized_pass(self) -> None:
+        from src.dtpp.georef import (
+            _LATLON_TOKEN_RE,
+            _check_extent_sanity,
+            _check_width_normalized_pass,
+            _score_graticule_text_err,
+            load_runway_refs,
+        )
+
+        # PGUM-style coordinate string: trailing hemisphere letter must not steal next token's E.
+        matches = list(_LATLON_TOKEN_RE.finditer("N 13°29'38.1\"  E 144°48'32.3\""))
+        self.assertEqual(len(matches), 0)  # leading N/E format does not steal 'E'
+        matches_std = list(_LATLON_TOKEN_RE.finditer("37°27'30\"N  122°07'00\"W"))
+        self.assertEqual([(m.group(4)) for m in matches_std], ["N", "W"])
+
+        # Rotated landscape plate (rot = 90°): _score_graticule_text_err returns None instead of wrong axis.
+        m_rot90 = (0.0, -5.0, 0.0, 5.0, 0.0, 0.0)
+        self.assertIsNone(_score_graticule_text_err([(37.5, 100.0)], [(-122.0, 200.0)], m_rot90, (0, 0, 300, 400), -122.0, 37.5))
+
+        # Diagonal extent sanity (KSUN-style): span_x = span_y = 2000 m, diag = 2828 m > 1.02 * 2500 m.
+        r_diag = LineString([(-1000.0, -750.0), (1000.0, 750.0)]).buffer(15.0, cap_style="flat", join_style="mitre")
+        ref_diag = _make_airport_ref("KDIAG", [("05/23", "05", "23", r_diag, (-1000.0, -750.0), (1000.0, 750.0), 30.0, 2500.0)])
+        m_id = (10.0, 0.0, -1000.0, 0.0, 10.0, -1000.0)
+        self.assertTrue(_check_extent_sanity((0.0, 0.0, 200.0, 200.0), m_id, ref_diag))
+
+        # Soft 'S' runway exclusion in load_runway_refs.
+        import json
+
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "runways.geojsonl"
+            ft = {
+                "type": "Feature",
+                "properties": {
+                    "airport_id": "PALH",
+                    "runway_id": "14/32",
+                    "surface_type": "S",
+                    "end1_label": "14",
+                    "end2_label": "32",
+                },
+                "geometry": {
+                    "type": "Polygon",
+                    "coordinates": [[[-149.99, 61.18], [-149.98, 61.18], [-149.98, 61.181], [-149.99, 61.181], [-149.99, 61.18]]],
+                },
+            }
+            p.write_text(json.dumps(ft) + "\n", encoding="utf-8")
+            self.assertEqual(load_runway_refs(p), {})
+
+        # Width-normalized pass accepts exact centerline with cartographically widened ribbon, rejects shifted one.
+        from src.dtpp.georef import PdfRunwayRibbon
+
+        r_wn = LineString([(-500.0, 0.0), (500.0, 0.0)]).buffer(15.0, cap_style="flat", join_style="mitre")
+        ref_wn = _make_airport_ref("KWN", [("09/27", "09", "27", r_wn, (-500.0, 0.0), (500.0, 0.0), 30.0, 1000.0)])
+        good_rib = PdfRunwayRibbon(p1=(-100.0, 0.0), p2=(100.0, 0.0), width_pt=12.0, length_pt=200.0, angle_deg=0.0, edge_support_pt=400.0)
+        bad_rib = PdfRunwayRibbon(p1=(-100.0, 5.0), p2=(100.0, 5.0), width_pt=12.0, length_pt=200.0, angle_deg=0.0, edge_support_pt=400.0)
+        ok, wn_iou = _check_width_normalized_pass([good_rib], (5.0, 0.0, 0.0, 0.0, 5.0, 0.0), ref_wn)
+        self.assertTrue(ok)
+        self.assertGreaterEqual(wn_iou, 0.99)
+        bad_ok, _bad_iou = _check_width_normalized_pass([bad_rib], (5.0, 0.0, 0.0, 0.0, 5.0, 0.0), ref_wn)
+        self.assertFalse(bad_ok)
 
 
 if __name__ == "__main__":

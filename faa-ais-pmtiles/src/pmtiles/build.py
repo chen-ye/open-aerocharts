@@ -24,6 +24,7 @@ from src.dtpp import fetch as dtpp_fetch
 from src.dtpp import georef as dtpp_georef
 from src.dtpp import hotspots as dtpp_hotspots
 from src.dtpp import pavement as dtpp_pavement
+from src.dtpp import report as dtpp_report
 from src.nasr import fetch as fetch_nasr
 from src.nasr import pja
 from src.osm import fetch as fetch_osm
@@ -73,6 +74,11 @@ def main():
         "--force",
         action="store_true",
         help="Force rebuild even when output/metadata.json already matches the latest CIFP cycle.",
+    )
+    parser.add_argument(
+        "--render-dtpp-examples",
+        action="store_true",
+        help="Render reports/dtpp_alignment_examples.png when generating dtpp_report.md.",
     )
     args = parser.parse_args()
 
@@ -146,6 +152,7 @@ def main():
     dtpp_hotspots.build_dtpp_hotspots()
     dtpp_pavement.run_pavement_batch()
     build_surface.build_all_surface_layers()
+    dtpp_report.build_dtpp_report(render_examples=args.render_dtpp_examples)
     vfr_wind_farms.convert_wind_farms()
 
     print("Step 3: Compiling into PMTiles with tippecanoe concurrently...")

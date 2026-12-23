@@ -56,8 +56,12 @@ Download:
 
 ### From ADDS ArcGIS FeatureServers (`services6.arcgis.com`)
 
-Base URL: `https://services6.arcgis.com/ssFJjBXIUyZDrSYZ/ArcGIS/rest/services`
-Query pattern: `{base}/{ServiceName}/FeatureServer/0/query` (paged GeoJSON with `geometryPrecision=7` on `AM_*` airport mapping layers, HTTP/JSON `429` retry backoff, and bounded `max_workers=4` concurrency). Hub v3 bulk-download URLs (`adds-faa.opendata.arcgis.com/api/v3/datasets/...`) still respond HTTP `200 OK`, but return unprojected S3-cached whole-dataset snapshots (observed `AM_Runway` serving `440` features / `190` airports vs. `502` features / `227` airports on the live FeatureServer), so the pipeline queries `services6.arcgis.com` directly for live data, `outFields` projection, `geometryPrecision=7`, keyset pagination, and `429` retry handling.
+- **Base URL:** `https://services6.arcgis.com/ssFJjBXIUyZDrSYZ/ArcGIS/rest/services`
+- **Query pattern:** `{base}/{ServiceName}/FeatureServer/0/query`
+  - Paged GeoJSON with `geometryPrecision=7` on `AM_*` airport mapping layers
+  - `outFields` projection and keyset pagination
+  - HTTP/JSON `429` retry backoff and bounded `max_workers=4` concurrency
+- **Why not Hub v3 bulk downloads:** `adds-faa.opendata.arcgis.com/api/v3/datasets/...` still responds HTTP `200 OK`, but serves unprojected S3-cached whole-dataset snapshots (observed `AM_Runway` serving `440` features / `190` airports vs. `502` features / `227` airports on the live FeatureServer), so the pipeline queries `services6.arcgis.com` directly.
 
 | Layer                                    | FeatureServer Service              | Status         | Output                                                      |
 | ---------------------------------------- | ---------------------------------- | -------------- | ----------------------------------------------------------- |
@@ -80,14 +84,20 @@ Query pattern: `{base}/{ServiceName}/FeatureServer/0/query` (paged GeoJSON with 
 
 ### From FAA d-TPP Airport Diagrams & Chart Supplement (`aeronav.faa.gov`)
 
-Selective public-domain vector backfill (`src/dtpp/`, pure-Python `pypdf>=7.4.2`, BSD-3-Clause — zero OCR, zero AGPL dependencies) bridging FAA ADDS `AM_*` coverage gaps (`Cycle 2612` / `AFD 29oct2026`):
+Selective extraction from FAA d-TPP PDFs (`src/dtpp/`, using `pypdf`) for airports not yet covered by ADDS `AM_*` (`Cycle 2612` / `AFD 29oct2026`):
 
 | Layer | Source & Processing | Status | Output |
 | :--- | :--- | :--- | :--- |
-| **Hot Spots (Tier 2 Backfill)** | Chart Supplement `all_hotspot.pdf` descriptions + `RGB(0.584, 0.318, 0.004)` amber rings/arcs/callouts extracted via `pypdf` content-stream walker, Fitzgibbon ellipse arc merging, and `16×24` glyph IoU templates | ✅ Implemented | `data/dtpp_hotspots_raw.geojson` (`284` features across `155` non-`AM` airports) → `hotspots.geojsonl` |
-| **Civil APD Pavement (Tier 2 Backfill)** | Selective `d-TPP_Metafile.xml` civil APDs (`586` of `923` PDFs; `463` zero-OCR verified via multi-axis runway-ribbon RANSAC + IAC-9 graticule snapping, `0.39 pt` inset-box masking, `RGB(0.812, 0.812, 0.812)` even-odd fill extraction, fail-closed unmasked-inset guard) | ✅ Implemented | `data/dtpp_pavement_raw.geojson` (`454` verified civil non-`AM` airports) → `am_aprons.geojsonl` (`source: "DTPP"`) |
+| **Hot Spots** | Chart Supplement `all_hotspot.pdf` descriptions + `RGB(0.584, 0.318, 0.004)` amber rings/arcs/callouts extracted via `pypdf` content-stream walker, Fitzgibbon ellipse arc merging, and `16×24` glyph IoU templates | ✅ Implemented | `data/dtpp_hotspots_raw.geojson` (`284` features across `155` airports absent from `AM_Hotspot`) → `hotspots.geojsonl` |
+| **Civil APD Pavement** | Selective `d-TPP_Metafile.xml` civil APDs (`586` downloaded of `923` total; `463` passed alignment to merged NASR/CIFP runways + IAC-9 graticule snapping, `123` rejected to OSM fallback; `0.39 pt` inset-box masking, `RGB(0.812, 0.812, 0.812)` even-odd fill extraction, fail-closed unmasked-inset guard) | ✅ Implemented | `data/dtpp_pavement_raw.geojson` (`454` verified civil airports absent from `AM_Apron`/`AM_Taxiway`) → `am_aprons.geojsonl` (`source: "DTPP"`) |
 
-Download: `https://aeronav.faa.gov/d-tpp/{yynn}/xml_data/d-TPP_Metafile.xml`, `https://aeronav.faa.gov/d-tpp/{yynn}/{pdf_name}`, and `https://aeronav.faa.gov/afd/{ddmmmyyyy}/all_hotspot.pdf` (28-day d-TPP + 56-day Chart Supplement `[0, -28d, +28d, -56d]` fallback, cached under `data/dtpp/`).
+Download: `https://aeronav.faa.gov/d-tpp/{yynn}/xml_data/d-TPP_Metafile.xml`, `https://aeronav.faa.gov/d-tpp/{yynn}/{pdf_name}`, and `https://aeronav.faa.gov/afd/{ddmmmyyyy}/all_hotspot.pdf` (template placeholders `{yynn}` / `{ddmmmyyyy}`; 28-day d-TPP + 56-day Chart Supplement `[0, -28d, +28d, -56d]` fallback, cached under `data/dtpp/`).
+
+#### d-TPP Selection & Alignment Funnel
+
+See [`dtpp_report.md`](dtpp_report.md) (auto-generated each cycle by `uv run dtpp-report`) for the current cycle's selection funnel, alignment verification metrics, rejection breakdown, and OSM taxiway centerline containment warnings.
+
+- OSM is **not** used as geometric truth for alignment (only as a tie-breaker on 180°-symmetric single-runway fields when text, north-arrow, and graticule cues are inconclusive).
 
 ---
 
@@ -95,8 +105,8 @@ Download: `https://aeronav.faa.gov/d-tpp/{yynn}/xml_data/d-TPP_Metafile.xml`, `h
 
 | Layer                        | Source & Processing                                                                                              | Status         | Output                                    |
 | ---------------------------- | ---------------------------------------------------------------------------------------------------------------- | -------------- | ----------------------------------------- |
-| **US Aeroway Polygons**      | QLever OSM Planet SPARQL (`geof:sfIntersects` US relation `148838`: `apron`, `helipad`, `terminal`)              | ✅ Implemented | `am_aprons` (tier-3 fallback + disjoint `>= 400 m²` newer-ramp supplement at `DTPP` airports), `helipads`, terminal facade orientation (`→ airport_diagrams.pmtiles`) |
-| **US Aeroway Lines**         | QLever OSM Planet SPARQL (`taxiway`, `taxilane`)                                                                 | ✅ Implemented | `taxiway_centerlines`, buffered `am_taxiways` (tier-3 fallback + disjoint `>= 400 m²` supplement outside `DTPP`, `→ airport_diagrams.pmtiles`) |
+| **US Aeroway Polygons**      | QLever OSM Planet SPARQL (`geof:sfIntersects` US relation `148838`: `apron`, `helipad`, `terminal`)              | ✅ Implemented | `am_aprons` (fallback when absent from `AM` and `DTPP`, plus disjoint `>= 400 m²` newer-ramp supplement at `DTPP` airports), `helipads`, terminal facade orientation (`→ airport_diagrams.pmtiles`) |
+| **US Aeroway Lines**         | QLever OSM Planet SPARQL (`taxiway`, `taxilane`)                                                                 | ✅ Implemented | `taxiway_centerlines`, buffered `am_taxiways` (fallback when absent from `AM` and `DTPP`, plus disjoint `>= 400 m²` supplement outside `DTPP`, `→ airport_diagrams.pmtiles`) |
 | **US Aeroway Surface Features** | QLever OSM Planet SPARQL (`parking_position`, `gate`, `jet_bridge`, `holding_position`, `windsock`, `stopway`, `tower` / `control_tower`) | ✅ Implemented | `gates`, `jetbridges`, synthesized `hold_shorts`, fallback `stopways` / `windsocks`, fused `atc_towers` (`→ airport_diagrams.pmtiles`) |
 | **Mountain Passes**          | QLever OSM Planet SPARQL (`geof:sfIntersects`, `mountain_pass=yes`, US relation `148838`)                        | ✅ Implemented | `data/mountain_passes.fgb` (`→ vfr.pmtiles`) |
 | **Wind Farms**               | USGS USWTDB (`uswtdbGeoJSON.zip`) clustered in 5 km AEQD + FAA DOF `WINDMILL` `AMSL`/`AGL` enrichment            | ✅ Implemented | `data/wind_farms.fgb` (`→ vfr.pmtiles`)   |

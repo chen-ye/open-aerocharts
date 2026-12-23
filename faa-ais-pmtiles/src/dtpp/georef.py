@@ -66,7 +66,7 @@ _INSET_PAD_PT = 1.0
 
 _INSET_TEXT_WARNING_RE = re.compile(r"\b(?:INSET|NOT\s+TO\s+SCALE)\b", re.IGNORECASE)
 _LATLON_TOKEN_RE = re.compile(
-    r"(\d{1,3})\s*°\s*(\d{1,2}(?:\.\d+)?)\s*['′’](?:\s*(\d{1,2}(?:\.\d+)?)\s*[\"″”])?\s*([NSEW])",
+    r"(\d{1,3})\s*°\s*(\d{1,2}(?:\.\d+)?)\s*['′’](?:\s*(\d{1,2}(?:\.\d+)?)\s*[\"″”])?[ \t]?([NSEW])",
     re.IGNORECASE,
 )
 _RWY_END_TOKEN_RE = re.compile(r"^0?(\d{1,2})([LRCW]?)$", re.IGNORECASE)
@@ -571,7 +571,7 @@ def extract_pdf_runway_ribbons(
                     ln = math.hypot(dx, dy)
                     if ln < 4.5:
                         continue
-                    if abs(dy) > ln * math.tan(math.radians(2.5)):
+                    if abs(dy) > ln * math.tan(math.radians(4.0)):
                         continue
                     xa, xb = (x0, x1) if x0 <= x1 else (x1, x0)
                     xm, ym = 0.5 * (xa + xb), 0.5 * (y0 + y1)
@@ -582,8 +582,8 @@ def extract_pdf_runway_ribbons(
                     elif above and not below:
                         bot_edges.append((ym, xa, xb))
 
-        top_clusters = _cluster_y_edges(top_edges, tol_y=0.45)
-        bot_clusters = _cluster_y_edges(bot_edges, tol_y=0.45)
+        top_clusters = _cluster_y_edges(top_edges, tol_y=1.0)
+        bot_clusters = _cluster_y_edges(bot_edges, tol_y=1.0)
         cos_t = math.cos(math.radians(theta))
         sin_t = math.sin(math.radians(theta))
 
@@ -872,11 +872,11 @@ def load_runway_refs(runways_geojsonl_path: str | Path = "data/diagrams/runways.
         lon0, lat0 = float(cent.x), float(cent.y)
         ref_rwys: list[RefRunway] = []
         for geom, props in items:
-            # Skip water seaplane lanes; FAA Airport Diagrams depict hard-surface runways in solid black.
+            # Skip water seaplane lanes and soft turf/gravel/dirt runways; FAA Airport Diagrams depict hard-surface runways in solid black.
             surf = str(props.get("surface_type") or "").strip().upper()
             e1_lbl = str(props.get("end1_label") or "").strip().upper()
             e2_lbl = str(props.get("end2_label") or "").strip().upper()
-            if surf == "W" or (e1_lbl.endswith("W") and e2_lbl.endswith("W")):
+            if surf in {"W", "S"} or (e1_lbl.endswith("W") and e2_lbl.endswith("W")):
                 continue
             pa = project_to_aeqd(geom, lon0, lat0)
             axis = _extract_poly_axis_ends_aeqd(pa)
@@ -919,17 +919,18 @@ def load_runway_refs(runways_geojsonl_path: str | Path = "data/diagrams/runways.
 
 
 def _filter_hangar_bars(ribbons: list[PdfRunwayRibbon], m: AffineRow, ref: AirportRef) -> list[PdfRunwayRibbon]:
-    """Exclude short off-runway black hangar rows (e.g. KSEE/KBFI) without masking real unlisted runways."""
+    """Exclude short off-runway black building/hangar bars with <15% overlap with buffered ref runways."""
     if len(ribbons) <= 1 or not ref.runways:
         return ribbons
     scale = decompose_affine(m)["scale_m_per_pt"]
     min_ref_len = min(r.length_m for r in ref.runways)
+    rwy_buf = ref.rwy_union_aeqd.buffer(5.0)
     kept: list[PdfRunwayRibbon] = []
     for rib in ribbons:
         len_m = rib.length_pt * scale
         if rib.length_pt < 60.0 and len_m < 0.45 * min_ref_len:
             poly = apply_affine_geom(_ribbon_to_poly(rib), m)
-            if poly.area > 0.0 and poly.intersection(ref.rwy_union_aeqd).area / poly.area < 0.05:
+            if poly.area > 0.0 and poly.intersection(rwy_buf).area / poly.area < 0.15:
                 continue
         kept.append(rib)
     return kept or ribbons
@@ -1129,6 +1130,10 @@ def _score_graticule_text_err(
     lat0: float,
 ) -> float | None:
     if not matched_lats and not matched_lons:
+        return None
+    # Horizontal/vertical PDF tick labels correspond to lat/lon directly only when the
+    # plate axes are roughly north-up or 180°-rotated (|a11| >= |a21|).
+    if abs(m[0]) < abs(m[3]):
         return None
     cx = 0.5 * (planview_bbox_pt[0] + planview_bbox_pt[2])
     cy = 0.5 * (planview_bbox_pt[1] + planview_bbox_pt[3])
@@ -1362,6 +1367,104 @@ def _load_osm_ramp_centroids(
     return pts
 
 
+def _load_osm_taxiway_lines(
+    osm_lines_path: str | Path = "data/osm_aeroways_lines_raw.geojson",
+) -> list[tuple[float, float, LineString]]:
+    """Load OSM `aeroway=taxiway` centerlines as `(centroid_lon, centroid_lat, LineString)` tuples."""
+    out: list[tuple[float, float, LineString]] = []
+    p_ln = Path(osm_lines_path)
+    if not p_ln.exists():
+        return out
+    with open(p_ln, encoding="utf-8") as f:
+        fc = json.load(f)
+    for ft in fc.get("features", []):
+        props = ft.get("properties") or {}
+        if str(props.get("aeroway") or "").lower() != "taxiway":
+            continue
+        geom_raw = ft.get("geometry")
+        if not geom_raw:
+            continue
+        g = shapely.geometry.shape(geom_raw)
+        if g.is_empty:
+            continue
+        for ls in _iter_lines(g):
+            if ls.length <= 0.0:
+                continue
+            c = ls.centroid
+            out.append((float(c.x), float(c.y), ls))
+    return out
+
+
+def _filter_osm_lines_near(
+    osm_lines: list[tuple[float, float, LineString]],
+    lon0: float,
+    lat0: float,
+    radius_deg: float = 0.04,
+) -> list[LineString]:
+    return [ls for lon, lat, ls in osm_lines if abs(lon - lon0) <= radius_deg and abs(lat - lat0) <= radius_deg]
+
+
+def _score_osm_taxiway_containment(
+    pv: PdfPageVectors,
+    planview_bbox_pt: BBox,
+    inset_mask: BaseGeometry | None,
+    m: AffineRow,
+    ref: AirportRef,
+    osm_lines_wgs: list[LineString] | None,
+) -> tuple[float, float, float, float]:
+    """Compute `(frac2, out2_m, total_m, frac2_flip180)` for OSM taxiway centerlines vs DTPP pavement + runways.
+
+    Returns `(0.0, 0.0, 0.0, 0.0)` when no local OSM taxiway lines exist.
+    """
+    if not osm_lines_wgs or not ref.runways:
+        return 0.0, 0.0, 0.0, 0.0
+    pv_box = box(*planview_bbox_pt)
+    gray_aeqd: list[BaseGeometry] = []
+    for f in pv.fills:
+        if not is_pavement_gray_rgb(f.color) or f.geom.area < 2.0:
+            continue
+        if not f.geom.intersects(pv_box):
+            continue
+        g = f.geom.intersection(pv_box)
+        if inset_mask is not None and g.intersects(inset_mask):
+            g = g.difference(inset_mask)
+        if not g.is_empty and g.area >= 2.0:
+            gray_aeqd.append(apply_affine_geom(g, m))
+    pave_u = shapely.union_all(gray_aeqd) if gray_aeqd else shapely.GeometryCollection()
+    rwy_u = ref.rwy_union_aeqd
+
+    # Project local OSM taxiways to AEQD meters and clip to airport vicinity.
+    rx0, ry0, rx1, ry1 = rwy_u.bounds
+    clip_box = box(rx0 - 1500.0, ry0 - 1500.0, rx1 + 1500.0, ry1 + 1500.0)
+    local_lines: list[BaseGeometry] = []
+    total_m = 0.0
+    for ls in osm_lines_wgs:
+        la = project_to_aeqd(ls, ref.lon0, ref.lat0)
+        if not la.intersects(clip_box):
+            continue
+        clipped = la.intersection(clip_box)
+        if not clipped.is_empty and clipped.length > 0.0:
+            local_lines.append(clipped)
+            total_m += float(clipped.length)
+    if total_m <= 0.0:
+        return 0.0, 0.0, 0.0, 0.0
+
+    lines_u = shapely.union_all(local_lines)
+    cov = shapely.union_all([pave_u, rwy_u]).buffer(2.0) if not pave_u.is_empty else rwy_u.buffer(2.0)
+    in_m = float(lines_u.intersection(cov).length)
+    frac2 = in_m / total_m
+    out2_m = max(0.0, total_m - in_m)
+
+    if pave_u.is_empty:
+        return frac2, out2_m, total_m, frac2
+    rc = rwy_u.centroid
+    pave_flip = rotate(pave_u, 180.0, origin=(float(rc.x), float(rc.y)))
+    cov_flip = shapely.union_all([pave_flip, rwy_u]).buffer(2.0)
+    in_flip_m = float(lines_u.intersection(cov_flip).length)
+    frac2_flip = in_flip_m / total_m
+    return frac2, out2_m, total_m, frac2_flip
+
+
 def _osm_ramp_side_sign(
     ref: AirportRef,
     osm_pts: list[tuple[float, float, float]],
@@ -1438,6 +1541,7 @@ def _disambiguate_180(
     matched_lats: list[tuple[float, float]],
     matched_lons: list[tuple[float, float]],
     osm_pts: list[tuple[float, float, float]] | None,
+    osm_lines_wgs: list[LineString] | None = None,
 ) -> tuple[CandidateHyp, str | None]:
     """Return `(chosen, reject_reason)`. Fails closed if two ~180° hypotheses remain indistinguishable."""
     h0 = candidates[0]
@@ -1445,7 +1549,7 @@ def _disambiguate_180(
     rival: CandidateHyp | None = None
     for cand in candidates[1:]:
         rot_c = decompose_affine(cand.affine)["rotation_deg"]
-        if 155.0 <= _ang_diff_360(rot0, rot_c) <= 205.0 and cand.iou >= h0.iou - 0.08:
+        if 155.0 <= _ang_diff_360(rot0, rot_c) <= 205.0 and cand.iou >= h0.iou - 0.25:
             rival = cand
             break
     if rival is None:
@@ -1477,13 +1581,20 @@ def _disambiguate_180(
         if a1 <= 30.0 and a0 >= 150.0:
             return rival, None
 
-    # (c) IAC-9 30"/60" graticule hairline phase.
+    # (c) OSM taxiway centerline containment (preferred over single noisy graticule hairlines).
+    if osm_lines_wgs:
+        f0, _o0, tot0, _ff0 = _score_osm_taxiway_containment(pv, planview_bbox_pt, inset_mask, h0.affine, ref, osm_lines_wgs)
+        f1, _o1, tot1, _ff1 = _score_osm_taxiway_containment(pv, planview_bbox_pt, inset_mask, rival.affine, ref, osm_lines_wgs)
+        if tot0 >= 1000.0 and tot1 >= 1000.0 and abs(f0 - f1) >= 0.10:
+            return (h0 if f0 > f1 else rival), None
+
+    # (d) IAC-9 30"/60" graticule hairline phase (require >= 3 line difference to avoid noise).
     c0, _ = _snap_graticule_hairlines(hairlines, h0.affine, planview_bbox_pt, ref.lon0, ref.lat0)
     c1, _ = _snap_graticule_hairlines(hairlines, rival.affine, planview_bbox_pt, ref.lon0, ref.lat0)
-    if abs(c0 - c1) >= 1:
+    if abs(c0 - c1) >= 3:
         return (h0 if c0 > c1 else rival), None
 
-    # (d) OSM ramp-side correlation.
+    # (e) OSM ramp-side correlation fallback.
     if osm_pts is None:
         osm_pts = _load_osm_ramp_centroids()
     osm_side = _osm_ramp_side_sign(ref, osm_pts)
@@ -1683,7 +1794,7 @@ def _check_extent_sanity(planview_bbox_pt: BBox, m: AffineRow, ref: AirportRef) 
     ys = [p[1] for p in corners_aeqd]
     span_x = max(xs) - min(xs)
     span_y = max(ys) - min(ys)
-    max_span = max(span_x, span_y)
+    max_span = math.hypot(span_x, span_y)
     if not (300.0 <= max_span <= 30_000.0):
         return False
     if max_span < 1.02 * ref.max_rwy_len_m:
@@ -1706,12 +1817,66 @@ def _check_extent_sanity(planview_bbox_pt: BBox, m: AffineRow, ref: AirportRef) 
     return True
 
 
+def _check_width_normalized_pass(
+    ribbons: list[PdfRunwayRibbon],
+    m: AffineRow,
+    ref: AirportRef,
+) -> tuple[bool, float]:
+    """Strict centerline-accuracy fallback when raw PDF fill width differs cartographically from NASR width.
+
+    Requires:
+    - 100% of hard-surface ref runways matched (0 unmatched refs)
+    - Every matched centerline has endpoint perp error <= 3.0 m and angle error <= 0.5 deg
+    - Width-normalized IoU (PDF ribbon width rescaled to ref width) >= 0.85
+    """
+    if not ribbons or not ref.runways:
+        return False, 0.0
+    scale = decompose_affine(m)["scale_m_per_pt"]
+    if scale <= 0.0:
+        return False, 0.0
+    norm_polys: list[BaseGeometry] = []
+    for rr in ref.runways:
+        rdx, rdy = rr.p2[0] - rr.p1[0], rr.p2[1] - rr.p1[1]
+        rlen = math.hypot(rdx, rdy)
+        if rlen < 1.0:
+            return False, 0.0
+        rux, ruy = rdx / rlen, rdy / rlen
+        rnx, rny = -ruy, rux
+        rang = math.degrees(math.atan2(rdy, rdx)) % 180.0
+        best_rib: PdfRunwayRibbon | None = None
+        best_err = float("inf")
+        for rib in ribbons:
+            ap1 = apply_affine_pt(m, rib.p1[0], rib.p1[1])
+            ap2 = apply_affine_pt(m, rib.p2[0], rib.p2[1])
+            aang = math.degrees(math.atan2(ap2[1] - ap1[1], ap2[0] - ap1[0])) % 180.0
+            if _ang_diff_180(aang, rang) > 0.5:
+                continue
+            perp1 = abs((ap1[0] - rr.p1[0]) * rnx + (ap1[1] - rr.p1[1]) * rny)
+            perp2 = abs((ap2[0] - rr.p1[0]) * rnx + (ap2[1] - rr.p1[1]) * rny)
+            max_perp = max(perp1, perp2)
+            if max_perp <= 3.0 and max_perp < best_err:
+                best_err = max_perp
+                best_rib = rib
+        if best_rib is None:
+            return False, 0.0
+        ap1 = apply_affine_pt(m, best_rib.p1[0], best_rib.p1[1])
+        ap2 = apply_affine_pt(m, best_rib.p2[0], best_rib.p2[1])
+        norm_polys.append(LineString([ap1, ap2]).buffer(rr.width_m * 0.5, cap_style="flat", join_style="mitre"))
+    pred_u = shapely.union_all(norm_polys) if len(norm_polys) > 1 else norm_polys[0]
+    ref_area = ref.rwy_union_aeqd.area
+    inter = pred_u.intersection(ref.rwy_union_aeqd).area
+    union = pred_u.area + ref_area - inter
+    norm_iou = inter / union if union > 0.0 else 0.0
+    return (norm_iou >= 0.85), norm_iou
+
+
 def georeference_apd(
     pdf_path: str | Path,
     airport_id: str,
     cycle: str,
     ref: AirportRef | None,
     osm_pts: list[tuple[float, float, float]] | None = None,
+    osm_lines_wgs: list[LineString] | None = None,
 ) -> dict[str, Any]:
     """Georeference a single FAA d-TPP APD PDF and return the verified/rejected metadata dict."""
     pdf_p = Path(pdf_path)
@@ -1736,6 +1901,8 @@ def georeference_apd(
         "runway_iou": 0.0,
         "median_edge_err_m": None,
         "graticule_snapped_count": 0,
+        "osm_taxiway_frac2": None,
+        "osm_taxiway_out2_m": None,
         "verified": False,
         "reject_reason": None,
         "has_unmasked_inset_warning": has_inset_warn,
@@ -1771,17 +1938,23 @@ def georeference_apd(
         matched_lats,
         matched_lons,
         osm_pts=osm_pts,
+        osm_lines_wgs=osm_lines_wgs,
     )
     m_init = chosen.affine
     eval_ribbons = _filter_hangar_bars(ribbons, m_init, ref)
     init_iou = _score_affine_iou(eval_ribbons, m_init, ref.rwy_union_aeqd, ref.rwy_union_aeqd.area)
+    init_err = _compute_median_edge_err_m(eval_ribbons, m_init, ref.rwy_union_aeqd)
 
     # Two-pass refinement: pass 1 removes initial tilt/scale drift using runway edges + graticules;
     # pass 2 re-snaps IAC-9 0.39 pt hairlines at tighter tolerance and refines the final 6-DOF affine.
     grat_count, grat_constraints = _snap_graticule_hairlines(hairlines, m_init, planview_bbox, ref.lon0, ref.lat0)
     m_pass1 = _refine_6dof_huber(m_init, eval_ribbons, ref, grat_constraints)
-    if _score_affine_iou(eval_ribbons, m_pass1, ref.rwy_union_aeqd, ref.rwy_union_aeqd.area) < init_iou - 0.05:
+    p1_iou = _score_affine_iou(eval_ribbons, m_pass1, ref.rwy_union_aeqd, ref.rwy_union_aeqd.area)
+    p1_err = _compute_median_edge_err_m(eval_ribbons, m_pass1, ref.rwy_union_aeqd)
+    if p1_iou < init_iou - 0.005 or (math.isfinite(init_err) and p1_err > init_err + 0.5):
         m_pass1 = m_init
+        p1_iou = init_iou
+        p1_err = init_err
     grat_count_2, grat_constraints_2 = _snap_graticule_hairlines(hairlines, m_pass1, planview_bbox, ref.lon0, ref.lat0, tol_pt=1.5)
     if grat_constraints_2:
         m_final = _refine_6dof_huber(m_pass1, eval_ribbons, ref, grat_constraints_2)
@@ -1790,18 +1963,25 @@ def georeference_apd(
         m_final = m_pass1
     eval_ribbons = _filter_hangar_bars(ribbons, m_final, ref)
     refined_iou = _score_affine_iou(eval_ribbons, m_final, ref.rwy_union_aeqd, ref.rwy_union_aeqd.area)
-    if refined_iou < _score_affine_iou(eval_ribbons, m_pass1, ref.rwy_union_aeqd, ref.rwy_union_aeqd.area) - 0.05:
+    edge_err = _compute_median_edge_err_m(eval_ribbons, m_final, ref.rwy_union_aeqd)
+    if refined_iou < p1_iou - 0.005 or (math.isfinite(p1_err) and edge_err > p1_err + 0.5):
         m_final = m_pass1
         eval_ribbons = _filter_hangar_bars(ribbons, m_final, ref)
         refined_iou = _score_affine_iou(eval_ribbons, m_final, ref.rwy_union_aeqd, ref.rwy_union_aeqd.area)
-    if refined_iou < init_iou - 0.05:
+        edge_err = _compute_median_edge_err_m(eval_ribbons, m_final, ref.rwy_union_aeqd)
+    if refined_iou < init_iou - 0.005 or (math.isfinite(init_err) and edge_err > init_err + 0.5):
         m_final = m_init
         eval_ribbons = _filter_hangar_bars(ribbons, m_final, ref)
         refined_iou = _score_affine_iou(eval_ribbons, m_final, ref.rwy_union_aeqd, ref.rwy_union_aeqd.area)
+        edge_err = _compute_median_edge_err_m(eval_ribbons, m_final, ref.rwy_union_aeqd)
 
     inv_final = invert_affine(m_final)
     decomp = decompose_affine(m_final)
-    edge_err = _compute_median_edge_err_m(eval_ribbons, m_final, ref.rwy_union_aeqd)
+
+    frac2, out2_m, total_osm_m, frac2_flip = _score_osm_taxiway_containment(pv, planview_bbox, inset_mask, m_final, ref, osm_lines_wgs)
+    if total_osm_m > 0.0:
+        base["osm_taxiway_frac2"] = round(frac2, 4)
+        base["osm_taxiway_out2_m"] = round(out2_m, 1)
 
     base.update(
         {
@@ -1829,19 +2009,29 @@ def georeference_apd(
         base["reject_reason"] = "extent_sanity_failed"
     elif not ribbons:
         base["reject_reason"] = "no_pdf_runways"
-    elif refined_iou < _MIN_RUNWAY_IOU:
-        base["reject_reason"] = "low_runway_iou"
-    elif not math.isfinite(edge_err) or edge_err > _MAX_MEDIAN_EDGE_ERR_M:
-        base["reject_reason"] = "high_edge_error"
-    else:
+    elif total_osm_m >= 1000.0 and (frac2_flip - frac2) >= 0.20:
+        base["reject_reason"] = "centerline_flip_failed"
+    elif total_osm_m >= 1000.0 and frac2 < 0.20 and out2_m >= 1000.0:
+        base["reject_reason"] = "low_centerline_containment"
+    elif refined_iou >= _MIN_RUNWAY_IOU and math.isfinite(edge_err) and edge_err <= _MAX_MEDIAN_EDGE_ERR_M:
         base["verified"] = True
+    else:
+        wn_ok, _wn_iou = _check_width_normalized_pass(eval_ribbons, m_final, ref)
+        if wn_ok:
+            base["verified"] = True
+        elif refined_iou < _MIN_RUNWAY_IOU:
+            base["reject_reason"] = "low_runway_iou"
+        else:
+            base["reject_reason"] = "high_edge_error"
     return base
 
 
-def _worker_georef(args: tuple[str, str, str, AirportRef | None, list[tuple[float, float, float]]]) -> tuple[str, dict[str, Any]]:
-    pdf_path, airport_id, cycle, ref, osm_pts = args
+def _worker_georef(
+    args: tuple[str, str, str, AirportRef | None, list[tuple[float, float, float]], list[LineString]],
+) -> tuple[str, dict[str, Any]]:
+    pdf_path, airport_id, cycle, ref, osm_pts, osm_lines = args
     try:
-        res = georeference_apd(pdf_path, airport_id, cycle, ref, osm_pts=osm_pts)
+        res = georeference_apd(pdf_path, airport_id, cycle, ref, osm_pts=osm_pts, osm_lines_wgs=osm_lines)
     except Exception as exc:
         res = {
             "cycle": cycle,
@@ -1871,8 +2061,9 @@ def run_georef_batch(
     pdfs_dir = cache / DTPP_PDFS_DIRNAME
     refs = load_runway_refs(runways_path)
     all_osm_pts = _load_osm_ramp_centroids()
+    all_osm_lines = _load_osm_taxiway_lines()
 
-    tasks: list[tuple[str, str, str, AirportRef | None, list[tuple[float, float, float]]]] = []
+    tasks: list[tuple[str, str, str, AirportRef | None, list[tuple[float, float, float]], list[LineString]]] = []
     for rec in manifest["records"]:
         aid = str(rec["airport_id"]).upper()
         if airports and aid not in airports and str(rec.get("apt_ident", "")).upper() not in airports:
@@ -1883,7 +2074,8 @@ def run_georef_batch(
             continue
         ref = refs.get(aid)
         local_osm = _filter_osm_near(all_osm_pts, ref.lon0, ref.lat0) if ref else []
-        tasks.append((str(pdf_p), aid, cycle, ref, local_osm))
+        local_lines = _filter_osm_lines_near(all_osm_lines, ref.lon0, ref.lat0) if ref else []
+        tasks.append((str(pdf_p), aid, cycle, ref, local_osm, local_lines))
 
     workers = max_workers or min(os.cpu_count() or 4, 8)
     results: dict[str, dict[str, Any]] = {}
