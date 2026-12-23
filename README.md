@@ -18,12 +18,21 @@ The project is split into two packages:
 
 - **3D Terrain**: Global AWS Open Data Registry Terrarium Tiles integrated
   natively with MapLibre mountain hillshading.
-- **Aeronautical Data**: FAA AIS-derived and auxiliary VFR vector tiles
-  providing airspaces, airways, Grid MORA (`enroute.pmtiles`), navaids,
-  airports, obstacles, and VFR elements (`vfr.pmtiles`: VFR waypoints,
-  military training routes, mountain passes, wind farms, and high-voltage power
-  transmission lines). See the [`faa-ais-pmtiles` README](faa-ais-pmtiles/README.md)
-  and [datasources.md](faa-ais-pmtiles/datasources.md) for full details.
+- **Aeronautical Data**: FAA AIS-derived and auxiliary vector tiles providing
+  airspaces, airways, Grid MORA (`enroute.pmtiles`), navaids, enriched airports
+  (`airports_navaids.pmtiles`: elevation, tower status, magnetic variation,
+  NASR beacon codes, frequencies), obstacles, VFR elements (`vfr.pmtiles`: VFR
+  waypoints, military training routes, mountain passes, wind farms, and
+  high-voltage power transmission lines), and 13-layer high-zoom airport
+  surface diagrams (`airport_diagrams.pmtiles`: aprons, taxiways, taxiway
+  centerlines, stopways, hold-shorts, runways & true-bearing rotated runway
+  labels with lighting/approach metadata, gates, jetbridges, helipads,
+  windsocks, ATC towers, and FAA hot spots). Surface diagrams fuse active FAA
+  ADDS `services6.arcgis.com` `AM_*` FeatureServers, NASR, CIFP, DOF, and
+  QLever OpenStreetMap (`© OpenStreetMap contributors`, ODbL) with per-feature
+  `source` filtering—avoiding brittle scraping of unstructured FAA d-TPP APD
+  PDFs. See the [`faa-ais-pmtiles` README](faa-ais-pmtiles/README.md) and
+  [datasources.md](faa-ais-pmtiles/datasources.md) for full details.
 - **Basemap**: Tilelized FAA Chart Rasters + general vector basemaps from CartoCDN, MapTiler, and Protomaps.
 
 ## References + Resources
@@ -50,6 +59,7 @@ The project is split into two packages:
 ### Datasources
 - [FAA Aeronautical Data Delivery System (ADDS) Portal](https://adds-faa.opendata.arcgis.com/search)
 - [FAA ADDS ArcGIS Services endpoint](https://services6.arcgis.com/ssFJjBXIUyZDrSYZ/ArcGIS/rest/services)
+- [QLever OpenStreetMap Planet SPARQL](https://qlever.cs.uni-freiburg.de/osm-planet) ([© OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL)
 - [Open Meteo Maps](https://maps.open-meteo.com/)
 
 ## Getting Started

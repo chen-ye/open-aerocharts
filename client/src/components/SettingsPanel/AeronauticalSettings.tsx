@@ -187,6 +187,125 @@ const WindFarmSwatch = ({ color }: { color: string }) => (
 	</svg>
 );
 
+const AirportDiagramSwatch = () => (
+	<svg
+		width="1em"
+		height="1em"
+		viewBox="0 0 16 16"
+		aria-hidden="true"
+		style={{ display: "block", flexShrink: 0 }}
+	>
+		<rect
+			x="1"
+			y="1"
+			width="14"
+			height="14"
+			rx="2.5"
+			fill={gray.gray9}
+			fillOpacity={0.2}
+			stroke={gray.gray9}
+			strokeWidth="1.2"
+		/>
+		<line
+			x1="4.5"
+			y1="13"
+			x2="11.5"
+			y2="3"
+			stroke={gray.gray11}
+			strokeWidth="3.2"
+			strokeLinecap="butt"
+		/>
+		<line
+			x1="4.5"
+			y1="13"
+			x2="11.5"
+			y2="3"
+			stroke="#ffffff"
+			strokeWidth="0.9"
+			strokeDasharray="1.8 1.4"
+		/>
+		<path
+			d="M8.5 7.5 L12.5 10.5 L11 12.5"
+			fill="none"
+			stroke="#8e98a8"
+			strokeWidth="1.2"
+			strokeLinecap="round"
+			strokeLinejoin="round"
+		/>
+	</svg>
+);
+
+const SurfaceMarkingsSwatch = () => (
+	<svg
+		width="1em"
+		height="1em"
+		viewBox="0 0 16 16"
+		aria-hidden="true"
+		style={{ display: "block", flexShrink: 0 }}
+	>
+		<rect
+			x="1"
+			y="1"
+			width="14"
+			height="14"
+			rx="2.5"
+			fill="#646e80"
+			fillOpacity={0.16}
+			stroke="#7c8698"
+			strokeWidth="1.1"
+		/>
+		{/* FAA Pattern A hold-short morphology: 2 dashed (runway side) + 2 solid (holding side) */}
+		<line
+			x1="3"
+			y1="4.5"
+			x2="13"
+			y2="4.5"
+			stroke="#8e98a8"
+			strokeWidth="1.2"
+			strokeDasharray="2.2 1.6"
+		/>
+		<line
+			x1="3"
+			y1="6.9"
+			x2="13"
+			y2="6.9"
+			stroke="#8e98a8"
+			strokeWidth="1.2"
+			strokeDasharray="2.2 1.6"
+		/>
+		<line x1="3" y1="9.5" x2="13" y2="9.5" stroke="#8e98a8" strokeWidth="1.2" />
+		<line
+			x1="3"
+			y1="11.8"
+			x2="13"
+			y2="11.8"
+			stroke="#8e98a8"
+			strokeWidth="1.2"
+		/>
+	</svg>
+);
+
+const HotspotSwatch = () => (
+	<svg
+		width="1em"
+		height="1em"
+		viewBox="0 0 16 16"
+		aria-hidden="true"
+		style={{ display: "block", flexShrink: 0 }}
+	>
+		<circle
+			cx="8"
+			cy="8"
+			r="6.5"
+			fill={amber.amber9}
+			fillOpacity={0.14}
+			stroke={amber.amber9}
+			strokeWidth="1.5"
+			strokeDasharray="2.6 1.8"
+		/>
+	</svg>
+);
+
 import heliportIcon from "../../assets/icons/carbon/apt-helipad.svg?url";
 import aptCivilIcon from "../../assets/icons/carbon/apt-ifr-civil.svg?url";
 import privateIcon from "../../assets/icons/carbon/apt-private.svg?url";
@@ -225,6 +344,8 @@ export const AeronauticalSettings: React.FC<AeronauticalSettingsProps> = ({
 					...prev,
 					showAirportsMaster: true,
 					publicAirports: true,
+					airportDiagrams: true,
+					surfaceMarkings: true,
 				};
 			}
 			if (
@@ -415,6 +536,27 @@ export const AeronauticalSettings: React.FC<AeronauticalSettingsProps> = ({
 								checked={layers.otherAirports}
 								disabled={!layers.showAirportsMaster}
 								onChange={(c: boolean) => updateLayer("otherAirports", c)}
+							/>
+							<ToggleRow
+								label="Airport Diagrams"
+								legend={<AirportDiagramSwatch />}
+								checked={layers.airportDiagrams}
+								disabled={!layers.showAirportsMaster}
+								onChange={(c: boolean) => updateLayer("airportDiagrams", c)}
+							/>
+							<ToggleRow
+								label="Surface Markings"
+								legend={<SurfaceMarkingsSwatch />}
+								checked={layers.surfaceMarkings}
+								disabled={!layers.showAirportsMaster || !layers.airportDiagrams}
+								onChange={(c: boolean) => updateLayer("surfaceMarkings", c)}
+							/>
+							<ToggleRow
+								label="Hotspots"
+								legend={<HotspotSwatch />}
+								checked={layers.airportHotspots}
+								disabled={!layers.showAirportsMaster || !layers.airportDiagrams}
+								onChange={(c: boolean) => updateLayer("airportHotspots", c)}
 							/>
 						</Flex>
 					</Box>

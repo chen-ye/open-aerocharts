@@ -1,5 +1,7 @@
 # Aeronautical Symbols
 
+Point and surface diagram icons follow the IBM Carbon icon design language (`32×32` grid, crisp `2px` geometric strokes, open negative space, and theme-contrasting halos).
+
 ## 1. Airports & Heliports
 
 These are the core point markers for landing facilities.
@@ -87,3 +89,36 @@ Vector-rendered grid overlays and linear infrastructure hazards.
 | :--- | :--- | :--- |
 | **Power Transmission Lines** | Dashed bronze/amber lines | Overhead lines `>= 115 kV` (HIFLD), voltage-tiered at `z6`/`z7`/`z9` |
 | **Grid MORA** | `1° × 1°` latitude/longitude grid with Jeppesen two-tone split labels: teal (`< 14,000 ft`) / crimson (`>= 14,000 ft`) and superscripted hundreds digit | Minimum Off-Route Altitude derived from CIFP `AS` records (`enroute.pmtiles`) |
+
+## 6. Airport Surface & Diagrams (`airport_diagrams.pmtiles`)
+
+High-zoom vector airfield layouts compiled into 13 layers (`-Z9 -z14 -r1`) from FAA ADDS `AM_*`, NASR, CIFP, DOF, and QLever OpenStreetMap (`© OpenStreetMap contributors`). In `AeroMap.tsx`, layers split strictly across the single-pass 3D terrain RTT boundary: draped `fill`/`line` surfaces mount before `anchor-airspaces`, and live `circle`/`symbol` layers mount before `anchor-labels-airspaces`. Two sub-toggles under **Airport Diagrams** control surface detail:
+- **Surface Markings** (`surfaceMarkings`, default **ON**): uses a cohesive **Muted Gray/Slate chart-ink palette** and gates `taxiway-centerlines-line`, `taxiway-centerlines-label`, Pattern A `hold_shorts`, and procedural `runways` markings together so taxiway centerlines never render without runway markings.
+- **Hotspots** (`airportHotspots`, default **OFF**): gates `hotspots-fill`, `hotspots-outline`, and `hotspots-label`.
+
+### Draped Surface Band (`fill` & `line`, bottom-to-top before `anchor-airspaces`)
+
+| Source Layer | MapLibre Layer(s) | Tile / Render Zoom | Visual Description | Notes |
+| :--- | :--- | :---: | :--- | :--- |
+| `am_aprons` | `am-aprons-fill` | `Z11–12` / `z11` | Cool-slate (`#282a36` dark) / concrete (`#d6d8de` light) apron fill (`0.65` opacity) | FAA `AM_Apron` primary (`Z11`), OSM fallback (`Z11` rank ≤ 3, `Z12` rank > 3) with zero per-airport duplicates |
+| `am_taxiways` | `am-taxiways-fill`, `am-taxiways-outline` | `Z11–12` / `z11` (`0.5px` outline `z13+`) | Slate taxiway polygons (`#3a3c4e` dark / `#bcbec8` light, `0.78` opacity) with subtle casing | FAA `AM_Taxiway` primary (`Z11`), dissolved/buffered OSM fallback (`Z11`/`Z12`) clipped against runways |
+| `taxiway_centerlines` | `taxiway-centerlines-line` | `Z13–14` / `z13` | Muted chart-ink slate (`#8e98a8` dark / `#646e80` light): `1.2px` solid for `taxiway`, `0.8px` dashed `[2, 1.5]` for `taxilane` / `lead_in` | Gated by **Surface Markings**; line-merged OSM centerline network across both `AM` and non-`AM` airfields |
+| `stopways` | `stopways-fill`, `stopways-outline` | `Z13` / `z13` | Charcoal/gray blastpad fill (`#454554` / `#888892`) with muted slate blastpad border (`#7c8698` dark / `#647084` light) | FAA `AM_Stopway` primary + OSM `aeroway=stopway` fallback |
+| `helipads` | `helipads-fill`, `helipads-outline` | `Z13–14` / `z13` | Translucent cyan fill (`0.22` opacity) with crisp light-cyan/white pad outline (`1.4px`) | OSM `aeroway=helipad` polygons (point helipads buffered to `12 m` circles) |
+| `runways` | `runways-fill`, `runways-outline` | `Z9–12` / `z9` | Opaque dark slate (`#505161` dark / `#686a73` light) with `1px` edge stroke | Merged FAA `AM_Runway` + CIFP + NASR `APT_RWY` / `APT_RWY_END` lighting, surface, and physical endpoint/ILS metadata (`end1_*` / `end2_*`) |
+| `runways` *(procedural ENU)* | `proc-rwy-intersection-mask`, `proc-rwy-centerline`, `proc-rwy-piano-keys`, `proc-rwy-thr-bar-end`, `proc-rwy-thr-bar-displaced`, `proc-rwy-displaced-shaft`, `proc-rwy-displaced-arrowhead` | `z12.5–13+` | Crisp off-white chart markings (`#e8edf5` dark / `#f8fafc` light): ground-scale `120 ft / 80 ft` dashed centerline, threshold bars, width-scaled piano keys, and displaced-threshold lead-in arrows | Gated by **Surface Markings** (`runwayMarkings.ts`, memoized over visible deduplicated features). Enforces **FAA AC 150/5340-1M §2.1.4** intersection precedence (`PIR`/any ILS > `NPI` > `BSC`/`NONE`, tie-broken by `CAT III > CAT II > ILS/DME / ILS > LOC`, length, width, ALS, and `runway_id`), clipping inferior markings outside higher-precedence oriented runway rectangles |
+| `hold_shorts` *(Pattern A ENU)* | `hold-shorts-hit`, `proc-hold-shorts-casing`, `proc-hold-shorts-solid`, `proc-hold-shorts-dashed` | `Z13–14` / `z13` | Muted **FAA AC 150/5340-1M Pattern A** 4-bar morphology (`#b8c2d0` dark / `#3f4858` light over `#101319` / `#eef1f5` casing): **2 solid lines** on the holding/taxiway side + **2 phase-aligned dashed lines** on the runway side | Gated by **Surface Markings**; relies on true Pattern A solid/dashed morphology along runway-facing `facing_deg` (`[0, 360)`) rather than bright yellow/red coloring, with transparent `hold-shorts-hit` preserving click/hover inspection |
+| `jetbridges` | `jetbridges-line` | `Z13–14` / `z14.5` | Subtle architectural background strokes (`#646e7d` dark / `#949eae` light, `0.9px → 1.8px` width, `0.25 → 0.45` opacity at `z14.5–z17`) | OSM `aeroway=jet_bridge` linked to nearest gate `ref`; toned down to recede behind gates and stand labels |
+| `hotspots` | `hotspots-fill`, `hotspots-outline` | `Z12` / `z12` | FAA APD amber caution ring (`amber9`, `0.12` fill opacity, `1.8px` dashed `[3, 2]` outline) | Gated by **Hotspots** (`airportHotspots`, default **OFF**); FAA `AM_Hotspot` polygons carrying `hot_id` and `CS_TEXT` caution notes |
+
+### Live Symbol & Label Band (`circle` & `symbol`, before `anchor-labels-airspaces`)
+
+| Source Layer | MapLibre Layer(s) | Tile / Render Zoom | Visual Description | Notes |
+| :--- | :--- | :---: | :--- | :--- |
+| `taxiway_centerlines` *(clipped ENU)* | `taxiway-centerlines-label`, `taxiway-centerlines-label-short` | `Z13–14` / `z14` | Stretchable 9-slice muted chart-ink pill (`diag-twy-badge`: `#181c24` fill, `#6c7689` border, `#d4d8e0` text on dark; `#f4f6f9` fill, `#6b768a` border, `#1e2430` text on light) | Gated by **Surface Markings**; clipped outside padded `runways` and `stopways` envelopes so connector pills (e.g., `KABQ` `A1`) center cleanly on taxiways and never overlap runway thresholds or blastpads |
+| `gates` | `gates-circle`, `gates-label` | `Z14` / `z14.5` | Compact stand dot (`2.5px → 4px`) with `ref` label underneath | Fused OSM `parking_position` + `gate` carrying true nose-in `heading` in `[0.0, 360.0)` |
+| `helipads` | `helipads-label` | `Z13–14` / `z14` | Bold cyan `ref` label (falls back to `"H"`) with theme halo | Centered on helipad polygon |
+| `windsocks` | `windsocks-symbol` | `Z13–14` / `z13.5` | Carbon-language wind cone icon (`diag-windsock`); adds radiating light ticks when `lit=true` (`diag-windsock-lit`) | FAA `AM_Wind_Indicator` primary + deduplicated OSM `windsock` fallback |
+| `atc_towers` | `atc-towers-symbol`, `atc-towers-osm-minor` | `Z12` / `z12.5` (`z14.5` minor) | Carbon-language cyan control-tower icon (`diag-atc-tower`) + `"TWR"` badge, expanding to `"TWR <agl_ft>'"` at `z14+` | Multi-source fused `AM_Building` + OSM + DOF `CTRL TWR` + `AM_Beacon`, gated by NASR `has_tower` |
+| `hotspots` | `hotspots-label` | `Z12` / `z12.5` | Bold `amber11` hot spot identifier (e.g., `"HS 1"`) with theme halo | Gated by **Hotspots** (`airportHotspots`, default **OFF**); paired with dashed caution polygon |
+| `runway_labels` | `runways-label` | `Z12–13` / `z12` | High-contrast runway end designator (e.g., `"28R"`) rotated to exact WGS84 true azimuth (`text-rotate: bearing`, map-aligned & pitch-aligned) and exponentially offset inward past piano-key stripes when **Surface Markings** are active | Carries per-end lighting/approach inspector metadata (`als_type`, `has_rabbit`, `vgsi`, `reil`, `displaced_thr_ft`, `tdze_ft`, `ils_type`, LAHSO) |

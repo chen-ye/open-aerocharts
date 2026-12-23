@@ -51,6 +51,15 @@ import {
 	getAirspaceColor,
 	getAirspaceTextColor,
 } from "../../utils/airspaceColors.ts";
+import {
+	buildClippedTaxiwayLabels,
+	buildHoldShortMarkings,
+	buildProceduralRunwayMarkings,
+	computeSurfaceMarkingsMemoKey,
+	deduplicateRunways,
+	extractAlsLookupFromRunwayLabels,
+	type GeoJsonFeatureCollection,
+} from "../../utils/runwayMarkings.ts";
 import { AirspaceOverlay } from "./AirspaceOverlay";
 import { FeatureList } from "./FeatureList";
 
@@ -73,6 +82,59 @@ const TERRAIN_SPEC: maplibregl.TerrainSpecification = {
 	source: "terrain",
 	exaggeration: 1.2,
 };
+const EMPTY_GEOJSON: GeoJsonFeatureCollection<never> = {
+	type: "FeatureCollection",
+	features: [],
+};
+function getInspectorLayerPriority(layerId: string | undefined): number {
+	if (!layerId) return 2;
+	if (
+		layerId.startsWith("airspaces-") ||
+		layerId.startsWith("boundary-") ||
+		layerId === "grid-mora-labels"
+	) {
+		return 3;
+	}
+	if (
+		layerId.startsWith("airways-") ||
+		layerId === "mtr-hit" ||
+		layerId === "powerlines-hit" ||
+		layerId === "parachute-areas-fill" ||
+		layerId === "wind-farms-fill"
+	) {
+		return 2;
+	}
+	if (
+		layerId === "hotspots-fill" ||
+		layerId === "runways-fill" ||
+		layerId === "helipads-fill" ||
+		layerId === "am-taxiways-fill" ||
+		layerId === "am-aprons-fill"
+	) {
+		return 1;
+	}
+	return 0;
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function prioritizeInspectorFeatures(rawFeatures: any[]): any[] {
+	const seen = new Set<string>();
+	// eslint-disable-next-line @typescript-eslint/no-explicit-any
+	const unique: any[] = [];
+	for (const f of rawFeatures) {
+		const key = `${f.sourceLayer ?? f.layer?.id ?? ""}:${JSON.stringify(f.properties ?? {})}`;
+		if (!seen.has(key)) {
+			seen.add(key);
+			unique.push(f);
+		}
+	}
+	return unique.sort(
+		(a, b) =>
+			getInspectorLayerPriority(a.layer?.id) -
+			getInspectorLayerPriority(b.layer?.id),
+	);
+}
+
 const BASEMAP_DIMMER_DATA = {
 	type: "FeatureCollection" as const,
 	features: [
@@ -155,18 +217,44 @@ export const AeroMap: React.FC<AeroMapProps> = ({
 	const addAirwayBgIcon = useCallback(
 		(map: Maplibre, isDark: boolean, shouldApply?: () => boolean) => {
 			const definitions = [
-				{ id: "airway-bg-gray", color: isDark ? grayDark.gray11 : gray.gray11 },
-				{ id: "airway-bg-blue", color: blueDark.blue8 },
+				{
+					id: "airway-bg-gray",
+					fill: isDark ? grayDark.gray11 : gray.gray11,
+					stroke: undefined as string | undefined,
+					stretchX: [[8, 16]] as [number, number][],
+					stretchY: [[8, 16]] as [number, number][],
+				},
+				{
+					id: "airway-bg-blue",
+					fill: blueDark.blue8,
+					stroke: undefined as string | undefined,
+					stretchX: [[8, 16]] as [number, number][],
+					stretchY: [[8, 16]] as [number, number][],
+				},
 				{
 					id: "airway-bg-brown",
-					color: isDark ? brownDark.brown9 : brown.brown9,
+					fill: isDark ? brownDark.brown9 : brown.brown9,
+					stroke: undefined as string | undefined,
+					stretchX: [[8, 16]] as [number, number][],
+					stretchY: [[8, 16]] as [number, number][],
+				},
+				{
+					id: "diag-twy-badge",
+					fill: isDark ? "#181c24" : "#f4f6f9",
+					stroke: isDark ? "#6c7689" : "#6b768a",
+					strokeWidth: 1.4,
+					stretchX: [[6, 18]] as [number, number][],
+					stretchY: [[6, 18]] as [number, number][],
 				},
 			];
 
 			definitions.forEach((def) => {
+				const strokeAttrs = def.stroke
+					? ` stroke="${def.stroke}" stroke-width="${def.strokeWidth ?? 1.6}"`
+					: "";
 				const svgStr = `
         <svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-          <rect x="1" y="1" width="22" height="22" rx="4" fill="${def.color}"/>
+          <rect x="1" y="1" width="22" height="22" rx="4" fill="${def.fill}"${strokeAttrs}/>
         </svg>
       `;
 				const img = new Image(24, 24);
@@ -180,8 +268,8 @@ export const AeroMap: React.FC<AeroMapProps> = ({
 					if (!map.getStyle()) return;
 					if (map.hasImage(def.id)) map.removeImage(def.id);
 					map.addImage(def.id, img, {
-						stretchX: [[8, 16]],
-						stretchY: [[8, 16]],
+						stretchX: def.stretchX,
+						stretchY: def.stretchY,
 						content: [4, 4, 20, 20],
 						pixelRatio: 1,
 					});
@@ -238,11 +326,202 @@ export const AeroMap: React.FC<AeroMapProps> = ({
 		styleEpochRef.current += 1;
 	}
 
+	const showRunways =
+		aeronauticalLayers.showAirportsMaster &&
+		(aeronauticalLayers.publicAirports ||
+			aeronauticalLayers.privateAirports ||
+			aeronauticalLayers.heliports ||
+			aeronauticalLayers.otherAirports);
+	const showDiagrams = showRunways && aeronauticalLayers.airportDiagrams;
+	const showSurfaceMarkings =
+		showDiagrams && aeronauticalLayers.surfaceMarkings;
+	const showHotspots = showDiagrams && aeronauticalLayers.airportHotspots;
+	const diagramsEnabled = aeronauticalLayers.showAll && showDiagrams;
+	const surfaceMarkingsEnabled =
+		aeronauticalLayers.showAll && showSurfaceMarkings;
+
+	const showDiagramsRef = React.useRef(diagramsEnabled);
+	showDiagramsRef.current = diagramsEnabled;
+	const showSurfaceMarkingsRef = React.useRef(surfaceMarkingsEnabled);
+	showSurfaceMarkingsRef.current = surfaceMarkingsEnabled;
+	const surfaceMarkingsMemoKeyRef = React.useRef("");
+	const surfaceMarkingsEpochRef = React.useRef(-1);
+	const surfaceMarkingsRafRef = React.useRef<number | null>(null);
+	const surfaceMarkingsCleanupRef = React.useRef<(() => void) | null>(null);
+
+	const syncSurfaceMarkingsNow = useCallback(() => {
+		const map = mapRef.current;
+		const needDiagrams = showDiagramsRef.current;
+		const needMarkings = showSurfaceMarkingsRef.current;
+		if (!needDiagrams || !map || !map.getStyle()) return;
+		if (map.getZoom() < 12 || !map.getSource("src-diagrams")) return;
+
+		const twyLabelsSrc = map.getSource("proc-taxiway-labels") as
+			| maplibregl.GeoJSONSource
+			| undefined;
+		if (!twyLabelsSrc) return;
+
+		const rwyLinesSrc = needMarkings
+			? (map.getSource("proc-runway-markings-lines") as
+					| maplibregl.GeoJSONSource
+					| undefined)
+			: undefined;
+		const rwyPolysSrc = needMarkings
+			? (map.getSource("proc-runway-markings-polys") as
+					| maplibregl.GeoJSONSource
+					| undefined)
+			: undefined;
+		const hsLinesSrc = needMarkings
+			? (map.getSource("proc-hold-shorts-lines") as
+					| maplibregl.GeoJSONSource
+					| undefined)
+			: undefined;
+		const hsCasingsSrc = needMarkings
+			? (map.getSource("proc-hold-shorts-casings") as
+					| maplibregl.GeoJSONSource
+					| undefined)
+			: undefined;
+		if (
+			needMarkings &&
+			(!rwyLinesSrc || !rwyPolysSrc || !hsLinesSrc || !hsCasingsSrc)
+		) {
+			return;
+		}
+
+		const rawRunways = map.querySourceFeatures("src-diagrams", {
+			sourceLayer: "runways",
+		});
+		const rawTaxiwayCenterlines = map.querySourceFeatures("src-diagrams", {
+			sourceLayer: "taxiway_centerlines",
+		});
+		const rawStopways = map.querySourceFeatures("src-diagrams", {
+			sourceLayer: "stopways",
+		});
+		const rawRunwayLabels = needMarkings
+			? map.querySourceFeatures("src-diagrams", {
+					sourceLayer: "runway_labels",
+				})
+			: [];
+		const rawHoldShorts = needMarkings
+			? map.querySourceFeatures("src-diagrams", {
+					sourceLayer: "hold_shorts",
+				})
+			: [];
+		const rawAprons = needMarkings
+			? map.querySourceFeatures("src-diagrams", {
+					sourceLayer: "am_aprons",
+				})
+			: [];
+		const rawTaxiways = needMarkings
+			? map.querySourceFeatures("src-diagrams", {
+					sourceLayer: "am_taxiways",
+				})
+			: [];
+		const pavementFeatures = needMarkings
+			? [...rawTaxiways, ...rawAprons]
+			: undefined;
+
+		const nextKey = computeSurfaceMarkingsMemoKey({
+			runways: rawRunways,
+			runwayLabels: rawRunwayLabels,
+			holdShorts: rawHoldShorts,
+			taxiwayCenterlines: rawTaxiwayCenterlines,
+			stopways: rawStopways,
+			pavementFeatures,
+			includeMarkings: needMarkings,
+		});
+
+		if (
+			nextKey === surfaceMarkingsMemoKeyRef.current &&
+			surfaceMarkingsEpochRef.current === styleEpochRef.current
+		) {
+			return;
+		}
+
+		surfaceMarkingsMemoKeyRef.current = nextKey;
+		surfaceMarkingsEpochRef.current = styleEpochRef.current;
+
+		if (
+			needMarkings &&
+			rwyLinesSrc &&
+			rwyPolysSrc &&
+			hsLinesSrc &&
+			hsCasingsSrc
+		) {
+			const alsLookup = extractAlsLookupFromRunwayLabels(rawRunwayLabels);
+			const rwyMarkings = buildProceduralRunwayMarkings(rawRunways, alsLookup);
+			const hsMarkings = buildHoldShortMarkings(
+				rawHoldShorts,
+				pavementFeatures,
+			);
+			const clippedTwyLabels = buildClippedTaxiwayLabels(
+				rawTaxiwayCenterlines,
+				rwyMarkings.dedupedRunways,
+				rawStopways,
+			);
+
+			rwyLinesSrc.setData(
+				rwyMarkings.lines as unknown as GeoJSON.FeatureCollection,
+			);
+			rwyPolysSrc.setData(
+				rwyMarkings.polygons as unknown as GeoJSON.FeatureCollection,
+			);
+			hsLinesSrc.setData(
+				hsMarkings.lines as unknown as GeoJSON.FeatureCollection,
+			);
+			hsCasingsSrc.setData(
+				hsMarkings.casings as unknown as GeoJSON.FeatureCollection,
+			);
+			twyLabelsSrc.setData(
+				clippedTwyLabels as unknown as GeoJSON.FeatureCollection,
+			);
+		} else {
+			const clippedTwyLabels = buildClippedTaxiwayLabels(
+				rawTaxiwayCenterlines,
+				deduplicateRunways(rawRunways),
+				rawStopways,
+			);
+			twyLabelsSrc.setData(
+				clippedTwyLabels as unknown as GeoJSON.FeatureCollection,
+			);
+		}
+	}, []);
+
+	const scheduleSurfaceMarkingsSync = useCallback(() => {
+		if (!showDiagramsRef.current) return;
+		if (surfaceMarkingsRafRef.current !== null) return;
+		surfaceMarkingsRafRef.current = requestAnimationFrame(() => {
+			surfaceMarkingsRafRef.current = null;
+			syncSurfaceMarkingsNow();
+		});
+	}, [syncSurfaceMarkingsNow]);
+
+	React.useEffect(() => {
+		if (!diagramsEnabled) {
+			surfaceMarkingsMemoKeyRef.current = "";
+			surfaceMarkingsEpochRef.current = -1;
+			return;
+		}
+		scheduleSurfaceMarkingsSync();
+	}, [diagramsEnabled, scheduleSurfaceMarkingsSync]);
+
+	React.useEffect(() => {
+		if (surfaceMarkingsEnabled) {
+			scheduleSurfaceMarkingsSync();
+		}
+	}, [surfaceMarkingsEnabled, scheduleSurfaceMarkingsSync]);
+
 	React.useEffect(() => {
 		return () => {
 			iconGenRef.current += 1;
 			projectionCleanupRef.current?.();
 			projectionCleanupRef.current = null;
+			surfaceMarkingsCleanupRef.current?.();
+			surfaceMarkingsCleanupRef.current = null;
+			if (surfaceMarkingsRafRef.current !== null) {
+				cancelAnimationFrame(surfaceMarkingsRafRef.current);
+				surfaceMarkingsRafRef.current = null;
+			}
 		};
 	}, []);
 
@@ -292,8 +571,27 @@ export const AeroMap: React.FC<AeroMapProps> = ({
 				map.off("projectiontransition", onProjectionTransition);
 				map.off("style.load", onStyleLoad);
 			};
+
+			surfaceMarkingsCleanupRef.current?.();
+			const onDiagramSourceData = (ev: maplibregl.MapSourceDataEvent) => {
+				if (ev.sourceId === "src-diagrams" && ev.isSourceLoaded) {
+					scheduleSurfaceMarkingsSync();
+				}
+			};
+			const onSurfaceMoveOrIdle = () => {
+				scheduleSurfaceMarkingsSync();
+			};
+			map.on("sourcedata", onDiagramSourceData);
+			map.on("moveend", onSurfaceMoveOrIdle);
+			map.on("idle", onSurfaceMoveOrIdle);
+			surfaceMarkingsCleanupRef.current = () => {
+				map.off("sourcedata", onDiagramSourceData);
+				map.off("moveend", onSurfaceMoveOrIdle);
+				map.off("idle", onSurfaceMoveOrIdle);
+			};
+			scheduleSurfaceMarkingsSync();
 		},
-		[injectMapIcons],
+		[injectMapIcons, scheduleSurfaceMarkingsSync],
 	);
 
 	// Re-inject icons when a full style swap rebuilds ImageManager or theme changes mid-load
@@ -307,7 +605,10 @@ export const AeroMap: React.FC<AeroMapProps> = ({
 
 			const missingIcons =
 				!map.hasImage("apt-ifr-civil") ||
+				!map.hasImage("diag-windsock") ||
+				!map.hasImage("diag-atc-tower") ||
 				!map.hasImage("airway-bg-blue") ||
+				!map.hasImage("diag-twy-badge") ||
 				!map.hasImage("pat-wind-farm");
 			const needsEpochInject =
 				missingIcons && lastInjectedEpochRef.current !== styleEpochRef.current;
@@ -388,7 +689,7 @@ export const AeroMap: React.FC<AeroMapProps> = ({
 			if (showTooltip && e.features && e.features.length > 0) {
 				setHoverInfo({
 					lngLat: [e.lngLat.lng, e.lngLat.lat],
-					features: e.features,
+					features: prioritizeInspectorFeatures(e.features),
 				});
 			} else {
 				setHoverInfo(null);
@@ -407,7 +708,7 @@ export const AeroMap: React.FC<AeroMapProps> = ({
 			if (e.features && e.features.length > 0) {
 				setSelectedFeatures({
 					lngLat: [e.lngLat.lng, e.lngLat.lat],
-					features: e.features,
+					features: prioritizeInspectorFeatures(e.features),
 				});
 			} else {
 				setSelectedFeatures(null);
@@ -457,10 +758,23 @@ export const AeroMap: React.FC<AeroMapProps> = ({
 			"mountain-passes-symbol",
 			"localizers-symbol",
 			"obstacles-symbol",
-			"runways-fill",
-			"am-taxiways-fill",
+			...(showDiagrams
+				? [
+						"am-aprons-fill",
+						"am-taxiways-fill",
+						"helipads-fill",
+						"runways-fill",
+						...(showSurfaceMarkings ? ["hold-shorts-hit"] : []),
+						...(showHotspots ? ["hotspots-fill"] : []),
+						"gates-circle",
+						"windsocks-symbol",
+						"atc-towers-symbol",
+						"atc-towers-osm-minor",
+						"runways-label",
+					]
+				: []),
 		],
-		[],
+		[showDiagrams, showSurfaceMarkings, showHotspots],
 	);
 
 	React.useEffect(() => {
@@ -901,27 +1215,27 @@ export const AeroMap: React.FC<AeroMapProps> = ({
 		] as unknown as maplibregl.ExpressionSpecification;
 	};
 
-	const showRunways =
-		aeronauticalLayers.showAirportsMaster &&
-		(aeronauticalLayers.publicAirports ||
-			aeronauticalLayers.privateAirports ||
-			aeronauticalLayers.heliports ||
-			aeronauticalLayers.otherAirports);
-
 	const getZoom = (baseZoom: number) => {
 		return Math.max(0, baseZoom - aeronauticalLayers.declutterLevel);
 	};
 
 	const highlightData = useMemo(() => {
 		const rawFeatures = aeronauticalLayers.showAll
-			? selectedFeatures?.features || []
+			? (selectedFeatures?.features || []).slice(0, 1)
 			: [];
+		// Clone MVT geometry/properties into plain Objects (MVT properties use Object.create(null),
+		// which lacks .constructor and throws in MapLibre v6 worker serialization).
 		// eslint-disable-next-line @typescript-eslint/no-explicit-any
 		const features = rawFeatures.map((f: any) => ({
 			type: "Feature",
-			geometry: f.geometry,
-			properties: f.properties,
-			id: f.id,
+			geometry: f.geometry
+				? {
+						type: f.geometry.type,
+						coordinates: f.geometry.coordinates,
+					}
+				: null,
+			properties: f.properties ? { ...f.properties } : {},
+			...(f.id !== undefined ? { id: f.id } : {}),
 		}));
 
 		return {
@@ -1041,6 +1355,21 @@ export const AeroMap: React.FC<AeroMapProps> = ({
 				layout={{ visibility: "none" }}
 			/>
 			<Layer
+				id="anchor-diagrams-stopways"
+				type="background"
+				layout={{ visibility: "none" }}
+			/>
+			<Layer
+				id="anchor-diagrams-markings"
+				type="background"
+				layout={{ visibility: "none" }}
+			/>
+			<Layer
+				id="anchor-diagrams-jetbridges"
+				type="background"
+				layout={{ visibility: "none" }}
+			/>
+			<Layer
 				id="anchor-airspaces"
 				type="background"
 				layout={{ visibility: "none" }}
@@ -1118,6 +1447,11 @@ export const AeroMap: React.FC<AeroMapProps> = ({
 			/>
 			<Layer
 				id="anchor-labels-diagrams"
+				type="background"
+				layout={{ visibility: "none" }}
+			/>
+			<Layer
+				id="anchor-labels-diagrams-twy"
 				type="background"
 				layout={{ visibility: "none" }}
 			/>
@@ -1341,8 +1675,39 @@ export const AeroMap: React.FC<AeroMapProps> = ({
 						id="src-diagrams"
 						type="vector"
 						url={`pmtiles://${window.location.origin}${import.meta.env.BASE_URL}airport_diagrams.pmtiles`}
-						attribution={`FAA NFDC CIFP/DOF${cycle ? ` (Cycle ${cycle})` : ""}`}
+						attribution={`FAA ADDS/NASR/CIFP/DOF · © OpenStreetMap contributors${cycle ? ` (Cycle ${cycle})` : ""}`}
 					/>
+					{showDiagrams && (
+						<Source
+							id="proc-taxiway-labels"
+							type="geojson"
+							data={EMPTY_GEOJSON}
+						/>
+					)}
+					{showSurfaceMarkings && (
+						<>
+							<Source
+								id="proc-runway-markings-lines"
+								type="geojson"
+								data={EMPTY_GEOJSON}
+							/>
+							<Source
+								id="proc-runway-markings-polys"
+								type="geojson"
+								data={EMPTY_GEOJSON}
+							/>
+							<Source
+								id="proc-hold-shorts-lines"
+								type="geojson"
+								data={EMPTY_GEOJSON}
+							/>
+							<Source
+								id="proc-hold-shorts-casings"
+								type="geojson"
+								data={EMPTY_GEOJSON}
+							/>
+						</>
+					)}
 					<Source
 						id="src-vfr"
 						type="vector"
@@ -1867,19 +2232,163 @@ export const AeroMap: React.FC<AeroMapProps> = ({
 					{/* Airports Base */}
 					{aeronauticalLayers.showAirportsMaster && (
 						<>
-							{/* Airport Diagram Polygons (high zoom) */}
-							{showRunways && (
+							{/* Airport Surface Diagrams (high zoom, single-pass terrain RTT bands) */}
+							{showDiagrams && (
 								<>
+									{/* Draped fill & line band (bottom-to-top before anchor-airspaces) */}
+									{/* Underlay casing outlines sit beneath opaque fills so shared apron/taxiway seams have zero stroke */}
+									<Layer
+										id="am-aprons-outline"
+										type="line"
+										source="src-diagrams"
+										source-layer="am_aprons"
+										beforeId="anchor-diagrams-stopways"
+										minzoom={11}
+										layout={{ "line-join": "round" }}
+										paint={{
+											"line-color": isDarkMap ? "#4e5268" : "#9498a6",
+											"line-width": 1.4,
+											"line-opacity": [
+												"step",
+												["zoom"],
+												0,
+												13,
+												0.75,
+											] as unknown as maplibregl.ExpressionSpecification,
+										}}
+									/>
+									<Layer
+										id="am-taxiways-outline"
+										type="line"
+										source="src-diagrams"
+										source-layer="am_taxiways"
+										beforeId="anchor-diagrams-stopways"
+										minzoom={11}
+										layout={{ "line-join": "round" }}
+										paint={{
+											"line-color": isDarkMap ? "#4e5268" : "#9498a6",
+											"line-width": 1.4,
+											"line-opacity": [
+												"step",
+												["zoom"],
+												0,
+												13,
+												0.75,
+											] as unknown as maplibregl.ExpressionSpecification,
+										}}
+									/>
+									<Layer
+										id="am-aprons-fill"
+										type="fill"
+										source="src-diagrams"
+										source-layer="am_aprons"
+										beforeId="anchor-diagrams-stopways"
+										minzoom={11}
+										paint={{
+											"fill-color": isDarkMap ? "#20222c" : "#dadce2",
+											"fill-opacity": 1,
+										}}
+									/>
 									<Layer
 										id="am-taxiways-fill"
 										type="fill"
 										source="src-diagrams"
 										source-layer="am_taxiways"
-										beforeId="anchor-airspaces"
-										minzoom={9}
+										beforeId="anchor-diagrams-stopways"
+										minzoom={11}
 										paint={{
-											"fill-color": isDarkMap ? "#3a3a4a" : "#bbbbbb",
-											"fill-opacity": 0.7,
+											"fill-color": isDarkMap ? "#303242" : "#c4c7d0",
+											"fill-opacity": 1,
+										}}
+									/>
+									{showSurfaceMarkings && (
+										<Layer
+											id="taxiway-centerlines-line"
+											type="line"
+											source="src-diagrams"
+											source-layer="taxiway_centerlines"
+											beforeId="anchor-diagrams-stopways"
+											minzoom={13}
+											layout={{
+												"line-join": "round",
+												"line-cap": "butt",
+											}}
+											paint={{
+												"line-color": isDarkMap ? "#8e98a8" : "#646e80",
+												"line-width": [
+													"match",
+													["get", "kind"],
+													"taxiway",
+													1.2,
+													0.8,
+												] as unknown as maplibregl.ExpressionSpecification,
+												"line-dasharray": [
+													"match",
+													["get", "kind"],
+													"taxiway",
+													["literal", [1, 0]],
+													["literal", [2, 1.5]],
+												] as unknown as maplibregl.ExpressionSpecification,
+												"line-opacity": [
+													"interpolate",
+													["linear"],
+													["zoom"],
+													13,
+													0.55,
+													14,
+													0.78,
+												] as unknown as maplibregl.ExpressionSpecification,
+											}}
+										/>
+									)}
+									<Layer
+										id="stopways-fill"
+										type="fill"
+										source="src-diagrams"
+										source-layer="stopways"
+										beforeId="anchor-diagrams-markings"
+										minzoom={13}
+										paint={{
+											"fill-color": isDarkMap ? "#454554" : "#888892",
+											"fill-opacity": 0.8,
+										}}
+									/>
+									<Layer
+										id="stopways-outline"
+										type="line"
+										source="src-diagrams"
+										source-layer="stopways"
+										beforeId="anchor-diagrams-markings"
+										minzoom={13}
+										paint={{
+											"line-color": isDarkMap ? "#7c8698" : "#647084",
+											"line-width": 1.2,
+											"line-opacity": 0.9,
+										}}
+									/>
+									<Layer
+										id="helipads-fill"
+										type="fill"
+										source="src-diagrams"
+										source-layer="helipads"
+										beforeId="anchor-diagrams-markings"
+										minzoom={13}
+										paint={{
+											"fill-color": isDarkMap ? cyanDark.cyan9 : cyan.cyan9,
+											"fill-opacity": 0.22,
+										}}
+									/>
+									<Layer
+										id="helipads-outline"
+										type="line"
+										source="src-diagrams"
+										source-layer="helipads"
+										beforeId="anchor-diagrams-markings"
+										minzoom={13}
+										paint={{
+											"line-color": isDarkMap ? "#e0f2fe" : cyan.cyan11,
+											"line-width": 1.4,
+											"line-opacity": 0.9,
 										}}
 									/>
 									<Layer
@@ -1887,11 +2396,11 @@ export const AeroMap: React.FC<AeroMapProps> = ({
 										type="fill"
 										source="src-diagrams"
 										source-layer="runways"
-										beforeId="anchor-airspaces"
+										beforeId="anchor-diagrams-markings"
 										minzoom={9}
 										paint={{
-											"fill-color": isDarkMap ? "#555566" : "#666666",
-											"fill-opacity": 0.85,
+											"fill-color": isDarkMap ? "#505161" : "#686a73",
+											"fill-opacity": 1,
 										}}
 									/>
 									<Layer
@@ -1899,13 +2408,607 @@ export const AeroMap: React.FC<AeroMapProps> = ({
 										type="line"
 										source="src-diagrams"
 										source-layer="runways"
-										beforeId="anchor-airspaces"
+										beforeId="anchor-diagrams-markings"
 										minzoom={9}
 										paint={{
-											"line-color": isDarkMap ? "#777788" : "#444444",
+											"line-color": isDarkMap ? "#888b9e" : "#3f4148",
 											"line-width": 1,
 										}}
 									/>
+									{showSurfaceMarkings && (
+										<>
+											<Layer
+												id="proc-rwy-intersection-mask"
+												type="fill"
+												source="proc-runway-markings-polys"
+												beforeId="anchor-diagrams-jetbridges"
+												minzoom={12}
+												filter={["==", ["get", "kind"], "intersection_mask"]}
+												paint={{
+													"fill-color": isDarkMap ? "#505161" : "#686a73",
+													"fill-opacity": 1,
+												}}
+											/>
+											<Layer
+												id="proc-rwy-centerline"
+												type="line"
+												source="proc-runway-markings-lines"
+												beforeId="anchor-diagrams-jetbridges"
+												minzoom={12.5}
+												filter={["==", ["get", "kind"], "centerline"]}
+												layout={{ "line-cap": "butt" }}
+												paint={{
+													"line-color": isDarkMap ? "#e8edf5" : "#f8fafc",
+													"line-width": [
+														"interpolate",
+														["linear"],
+														["zoom"],
+														13,
+														0.85,
+														14.5,
+														1.3,
+														15.5,
+														1.7,
+														17,
+														2.5,
+													] as unknown as maplibregl.ExpressionSpecification,
+													"line-opacity": isDarkMap ? 0.86 : 0.9,
+												}}
+											/>
+											<Layer
+												id="proc-rwy-piano-keys"
+												type="line"
+												source="proc-runway-markings-lines"
+												beforeId="anchor-diagrams-jetbridges"
+												minzoom={13}
+												filter={["==", ["get", "kind"], "piano_key"]}
+												layout={{ "line-cap": "butt" }}
+												paint={{
+													"line-color": isDarkMap ? "#e8edf5" : "#f8fafc",
+													"line-width": [
+														"interpolate",
+														["linear"],
+														["zoom"],
+														13,
+														0.7,
+														14.5,
+														1.15,
+														15.5,
+														1.6,
+														17,
+														2.6,
+													] as unknown as maplibregl.ExpressionSpecification,
+													"line-opacity": isDarkMap ? 0.88 : 0.92,
+												}}
+											/>
+											<Layer
+												id="proc-rwy-thr-bar-end"
+												type="line"
+												source="proc-runway-markings-lines"
+												beforeId="anchor-diagrams-jetbridges"
+												minzoom={13}
+												filter={["==", ["get", "kind"], "thr_bar_end"]}
+												layout={{ "line-cap": "butt" }}
+												paint={{
+													"line-color": isDarkMap ? "#e8edf5" : "#f8fafc",
+													"line-width": [
+														"interpolate",
+														["linear"],
+														["zoom"],
+														13,
+														0.9,
+														14.5,
+														1.4,
+														15.5,
+														1.9,
+														17,
+														2.8,
+													] as unknown as maplibregl.ExpressionSpecification,
+													"line-opacity": isDarkMap ? 0.94 : 0.96,
+												}}
+											/>
+											<Layer
+												id="proc-rwy-thr-bar-displaced"
+												type="line"
+												source="proc-runway-markings-lines"
+												beforeId="anchor-diagrams-jetbridges"
+												minzoom={12.5}
+												filter={["==", ["get", "kind"], "thr_bar_displaced"]}
+												layout={{ "line-cap": "butt" }}
+												paint={{
+													"line-color": isDarkMap ? "#e8edf5" : "#f8fafc",
+													"line-width": [
+														"interpolate",
+														["linear"],
+														["zoom"],
+														13,
+														1.3,
+														14.5,
+														2.1,
+														15.5,
+														2.8,
+														17,
+														3.8,
+													] as unknown as maplibregl.ExpressionSpecification,
+													"line-opacity": isDarkMap ? 0.94 : 0.96,
+												}}
+											/>
+											<Layer
+												id="proc-rwy-displaced-shaft"
+												type="line"
+												source="proc-runway-markings-lines"
+												beforeId="anchor-diagrams-jetbridges"
+												minzoom={12.5}
+												filter={["==", ["get", "kind"], "displaced_shaft"]}
+												layout={{ "line-cap": "butt" }}
+												paint={{
+													"line-color": isDarkMap ? "#e8edf5" : "#f8fafc",
+													"line-width": [
+														"interpolate",
+														["linear"],
+														["zoom"],
+														13,
+														0.8,
+														14.5,
+														1.2,
+														15.5,
+														1.6,
+														17,
+														2.3,
+													] as unknown as maplibregl.ExpressionSpecification,
+													"line-opacity": isDarkMap ? 0.9 : 0.94,
+												}}
+											/>
+											<Layer
+												id="proc-rwy-displaced-arrowhead"
+												type="fill"
+												source="proc-runway-markings-polys"
+												beforeId="anchor-diagrams-jetbridges"
+												minzoom={12.5}
+												filter={["==", ["get", "kind"], "displaced_arrowhead"]}
+												paint={{
+													"fill-color": isDarkMap ? "#e8edf5" : "#f8fafc",
+													"fill-opacity": isDarkMap ? 0.9 : 0.94,
+												}}
+											/>
+											<Layer
+												id="hold-shorts-hit"
+												type="line"
+												source="src-diagrams"
+												source-layer="hold_shorts"
+												beforeId="anchor-diagrams-jetbridges"
+												minzoom={13}
+												paint={{
+													"line-width": 10,
+													"line-opacity": 0,
+												}}
+											/>
+											<Layer
+												id="proc-hold-shorts-casing"
+												type="fill"
+												source="proc-hold-shorts-casings"
+												beforeId="anchor-diagrams-jetbridges"
+												minzoom={13}
+												paint={{
+													"fill-color": isDarkMap ? "#101319" : "#eef1f5",
+													"fill-opacity": 0.86,
+												}}
+											/>
+											<Layer
+												id="proc-hold-shorts-solid"
+												type="line"
+												source="proc-hold-shorts-lines"
+												beforeId="anchor-diagrams-jetbridges"
+												minzoom={13}
+												filter={["==", ["get", "kind"], "hold_short_solid"]}
+												layout={{ "line-cap": "butt" }}
+												paint={{
+													"line-color": isDarkMap ? "#b8c2d0" : "#3f4858",
+													"line-width": [
+														"interpolate",
+														["linear"],
+														["zoom"],
+														13,
+														0.65,
+														14.5,
+														0.9,
+														15.5,
+														1.25,
+														17,
+														1.85,
+													] as unknown as maplibregl.ExpressionSpecification,
+													"line-opacity": 0.95,
+												}}
+											/>
+											<Layer
+												id="proc-hold-shorts-dashed"
+												type="line"
+												source="proc-hold-shorts-lines"
+												beforeId="anchor-diagrams-jetbridges"
+												minzoom={13}
+												filter={["==", ["get", "kind"], "hold_short_dashed"]}
+												layout={{ "line-cap": "butt" }}
+												paint={{
+													"line-color": isDarkMap ? "#b8c2d0" : "#3f4858",
+													"line-width": [
+														"interpolate",
+														["linear"],
+														["zoom"],
+														13,
+														0.65,
+														14.5,
+														0.9,
+														15.5,
+														1.25,
+														17,
+														1.85,
+													] as unknown as maplibregl.ExpressionSpecification,
+													"line-opacity": 0.95,
+												}}
+											/>
+										</>
+									)}
+									<Layer
+										id="jetbridges-line"
+										type="line"
+										source="src-diagrams"
+										source-layer="jetbridges"
+										beforeId="anchor-airspaces"
+										minzoom={14.5}
+										layout={{
+											"line-cap": "butt",
+											"line-join": "miter",
+										}}
+										paint={{
+											"line-color": isDarkMap ? "#646e7d" : "#949eae",
+											"line-width": [
+												"interpolate",
+												["linear"],
+												["zoom"],
+												14.5,
+												0.9,
+												17,
+												1.8,
+											] as unknown as maplibregl.ExpressionSpecification,
+											"line-opacity": [
+												"interpolate",
+												["linear"],
+												["zoom"],
+												14.5,
+												0.25,
+												16,
+												0.45,
+											] as unknown as maplibregl.ExpressionSpecification,
+										}}
+									/>
+									{showHotspots && (
+										<>
+											<Layer
+												id="hotspots-fill"
+												type="fill"
+												source="src-diagrams"
+												source-layer="hotspots"
+												beforeId="anchor-airspaces"
+												minzoom={12}
+												paint={{
+													"fill-color": isDarkMap
+														? amberDark.amber9
+														: amber.amber9,
+													"fill-opacity": 0.12,
+												}}
+											/>
+											<Layer
+												id="hotspots-outline"
+												type="line"
+												source="src-diagrams"
+												source-layer="hotspots"
+												beforeId="anchor-airspaces"
+												minzoom={12}
+												paint={{
+													"line-color": isDarkMap
+														? amberDark.amber9
+														: amber.amber9,
+													"line-width": 1.8,
+													"line-dasharray": [3, 2],
+													"line-opacity": 0.95,
+												}}
+											/>
+										</>
+									)}
+
+									{/* Live non-draped circle & symbol band (before anchor-labels-airspaces) */}
+									<Layer
+										id="taxiway-centerlines-label"
+										type="symbol"
+										source="proc-taxiway-labels"
+										beforeId="anchor-labels-diagrams-twy"
+										minzoom={14}
+										filter={["!", ["boolean", ["get", "is_short"], false]]}
+										layout={{
+											"symbol-placement": "line",
+											"symbol-spacing": 180,
+											"icon-image": "diag-twy-badge",
+											"icon-text-fit": "both",
+											"icon-text-fit-padding": [-1, 3, -1, 3],
+											"icon-rotation-alignment": "viewport",
+											"icon-pitch-alignment": "viewport",
+											"text-field": ["get", "designator"],
+											"text-font": labelFontBold,
+											"text-size": 10,
+											"text-rotation-alignment": "viewport",
+											"text-pitch-alignment": "viewport",
+											"text-allow-overlap": false,
+											"text-ignore-placement": false,
+											"text-padding": 4,
+										}}
+										paint={{
+											"text-color": isDarkMap ? "#d4d8e0" : "#1e2430",
+											"text-halo-color": isDarkMap ? "#181c24" : "#f4f6f9",
+											"text-halo-width": 0.8,
+										}}
+									/>
+									<Layer
+										id="taxiway-centerlines-label-short"
+										type="symbol"
+										source="proc-taxiway-labels"
+										beforeId="anchor-labels-diagrams-twy"
+										minzoom={14}
+										filter={["boolean", ["get", "is_short"], false]}
+										layout={{
+											"symbol-placement": "line-center",
+											"icon-image": "diag-twy-badge",
+											"icon-text-fit": "both",
+											"icon-text-fit-padding": [-1, 3, -1, 3],
+											"icon-rotation-alignment": "viewport",
+											"icon-pitch-alignment": "viewport",
+											"text-field": ["get", "designator"],
+											"text-font": labelFontBold,
+											"text-size": 10,
+											"text-rotation-alignment": "viewport",
+											"text-pitch-alignment": "viewport",
+											"text-allow-overlap": false,
+											"text-ignore-placement": false,
+											"text-padding": 14,
+										}}
+										paint={{
+											"text-color": isDarkMap ? "#d4d8e0" : "#1e2430",
+											"text-halo-color": isDarkMap ? "#181c24" : "#f4f6f9",
+											"text-halo-width": 0.8,
+										}}
+									/>
+									<Layer
+										id="gates-circle"
+										type="circle"
+										source="src-diagrams"
+										source-layer="gates"
+										beforeId="anchor-labels-airspaces"
+										minzoom={14.5}
+										paint={{
+											"circle-radius": [
+												"interpolate",
+												["linear"],
+												["zoom"],
+												14.5,
+												2.5,
+												17,
+												4,
+											] as unknown as maplibregl.ExpressionSpecification,
+											"circle-color": isDarkMap ? "#e2e8f0" : "#334155",
+											"circle-stroke-color": isDarkMap ? "#0f172a" : "#ffffff",
+											"circle-stroke-width": 1,
+											"circle-opacity": 0.9,
+										}}
+									/>
+									<Layer
+										id="gates-label"
+										type="symbol"
+										source="src-diagrams"
+										source-layer="gates"
+										beforeId="anchor-labels-airspaces"
+										minzoom={14.5}
+										filter={["all", ["has", "ref"], ["!=", ["get", "ref"], ""]]}
+										layout={{
+											"text-field": ["get", "ref"],
+											"text-font": ["Noto Sans Regular"],
+											"text-size": 9.5,
+											"text-offset": [0, 0.9],
+											"text-anchor": "top",
+											"text-allow-overlap": false,
+											"text-ignore-placement": false,
+											"text-padding": 2,
+										}}
+										paint={{
+											"text-color": isDarkMap ? "#e2e8f0" : "#1e293b",
+											"text-halo-color": haloColor,
+											"text-halo-width": 1.2,
+										}}
+									/>
+									<Layer
+										id="helipads-label"
+										type="symbol"
+										source="src-diagrams"
+										source-layer="helipads"
+										beforeId="anchor-labels-airspaces"
+										minzoom={14}
+										layout={{
+											"text-field": [
+												"case",
+												["!=", ["coalesce", ["get", "ref"], ""], ""],
+												["get", "ref"],
+												"H",
+											] as unknown as maplibregl.ExpressionSpecification,
+											"text-font": labelFontBold,
+											"text-size": 10,
+											"text-allow-overlap": false,
+											"text-ignore-placement": false,
+										}}
+										paint={{
+											"text-color": isDarkMap ? cyanDark.cyan11 : cyan.cyan11,
+											"text-halo-color": haloColor,
+											"text-halo-width": 1.4,
+										}}
+									/>
+									<Layer
+										id="windsocks-symbol"
+										type="symbol"
+										source="src-diagrams"
+										source-layer="windsocks"
+										beforeId="anchor-labels-airspaces"
+										minzoom={13.5}
+										layout={{
+											"icon-image": [
+												"case",
+												["boolean", ["get", "lit"], false],
+												"diag-windsock-lit",
+												"diag-windsock",
+											] as unknown as maplibregl.ExpressionSpecification,
+											"icon-size": [
+												"interpolate",
+												["linear"],
+												["zoom"],
+												13.5,
+												0.55,
+												16,
+												0.75,
+											] as unknown as maplibregl.ExpressionSpecification,
+											"icon-allow-overlap": false,
+											"icon-ignore-placement": false,
+											"icon-padding": 2,
+										}}
+									/>
+									<Layer
+										id="atc-towers-symbol"
+										type="symbol"
+										source="src-diagrams"
+										source-layer="atc_towers"
+										beforeId="anchor-labels-airspaces"
+										minzoom={12.5}
+										filter={[
+											"any",
+											["has", "oas_number"],
+											["has", "agl_ft"],
+											["==", ["get", "source"], "AM"],
+										]}
+										layout={{
+											"symbol-sort-key": [
+												"case",
+												["has", "oas_number"],
+												0,
+												["==", ["get", "source"], "AM"],
+												1,
+												2,
+											] as unknown as maplibregl.ExpressionSpecification,
+											"icon-image": "diag-atc-tower",
+											"icon-size": [
+												"interpolate",
+												["linear"],
+												["zoom"],
+												12.5,
+												0.54,
+												15,
+												0.68,
+											] as unknown as maplibregl.ExpressionSpecification,
+											"icon-allow-overlap": false,
+											"icon-ignore-placement": false,
+											"icon-padding": 0,
+											"text-field": [
+												"step",
+												["zoom"],
+												"TWR",
+												14,
+												[
+													"case",
+													[">", ["to-number", ["get", "agl_ft"], 0], 0],
+													[
+														"concat",
+														"TWR ",
+														[
+															"to-string",
+															["round", ["to-number", ["get", "agl_ft"], 0]],
+														],
+														"'",
+													],
+													"TWR",
+												],
+											] as unknown as maplibregl.ExpressionSpecification,
+											"text-font": labelFontBold,
+											"text-size": 10,
+											"text-offset": [0, 0.9],
+											"text-anchor": "top",
+											"text-allow-overlap": false,
+											"text-ignore-placement": false,
+											"text-optional": true,
+										}}
+										paint={{
+											"text-color": isDarkMap ? cyanDark.cyan11 : cyan.cyan11,
+											"text-halo-color": haloColor,
+											"text-halo-width": 1.5,
+										}}
+									/>
+									<Layer
+										id="atc-towers-osm-minor"
+										type="symbol"
+										source="src-diagrams"
+										source-layer="atc_towers"
+										beforeId="anchor-labels-airspaces"
+										minzoom={14.5}
+										filter={[
+											"all",
+											["!", ["has", "oas_number"]],
+											["!", ["has", "agl_ft"]],
+											["!=", ["get", "source"], "AM"],
+										]}
+										layout={{
+											"icon-image": "diag-atc-tower",
+											"icon-size": 0.6,
+											"icon-allow-overlap": false,
+											"icon-ignore-placement": false,
+											"icon-padding": 4,
+											"text-field": "TWR",
+											"text-font": labelFontBold,
+											"text-size": 9.5,
+											"text-offset": [0, 0.9],
+											"text-anchor": "top",
+											"text-allow-overlap": false,
+											"text-ignore-placement": false,
+											"text-optional": true,
+										}}
+										paint={{
+											"text-color": isDarkMap ? cyanDark.cyan11 : cyan.cyan11,
+											"text-halo-color": haloColor,
+											"text-halo-width": 1.5,
+										}}
+									/>
+									{showHotspots && (
+										<Layer
+											id="hotspots-label"
+											type="symbol"
+											source="src-diagrams"
+											source-layer="hotspots"
+											beforeId="anchor-labels-airspaces"
+											minzoom={12.5}
+											filter={[
+												"all",
+												["has", "hot_id"],
+												["!=", ["get", "hot_id"], ""],
+											]}
+											layout={{
+												"text-field": ["get", "hot_id"],
+												"text-font": labelFontBold,
+												"text-size": 10.5,
+												"text-allow-overlap": false,
+												"text-ignore-placement": false,
+												"text-padding": 36,
+											}}
+											paint={{
+												"text-color": isDarkMap
+													? amberDark.amber11
+													: amber.amber11,
+												"text-halo-color": haloColor,
+												"text-halo-width": 1.6,
+											}}
+										/>
+									)}
 									<Layer
 										id="runways-label"
 										type="symbol"
@@ -1918,14 +3021,41 @@ export const AeroMap: React.FC<AeroMapProps> = ({
 											"text-font": labelFontBold,
 											"text-size": 11,
 											"text-allow-overlap": true,
+											"text-keep-upright": false,
 											"symbol-placement": "point",
-											// 'text-rotate': ['get', 'bearing'],
-											// 'text-rotation-alignment': 'map',
+											"text-rotate": [
+												"to-number",
+												["get", "bearing"],
+												0,
+											] as unknown as maplibregl.ExpressionSpecification,
+											"text-offset": (showSurfaceMarkings
+												? [
+														"interpolate",
+														["exponential", 2],
+														["zoom"],
+														12,
+														["literal", [0, -0.35]],
+														13,
+														["literal", [0, -0.85]],
+														14,
+														["literal", [0, -1.7]],
+														15,
+														["literal", [0, -3.25]],
+														16,
+														["literal", [0, -5.9]],
+														17,
+														["literal", [0, -9.8]],
+													]
+												: [
+														"literal",
+														[0, -0.35],
+													]) as unknown as maplibregl.ExpressionSpecification,
+											"text-rotation-alignment": "map",
 											"text-pitch-alignment": "map",
 										}}
 										paint={{
-											"text-color": isDarkMap ? "#e0e0e0" : "#222222",
-											"text-halo-color": haloColor,
+											"text-color": "#f8fafc",
+											"text-halo-color": "rgba(15, 17, 23, 0.9)",
 											"text-halo-width": 1.5,
 										}}
 									/>

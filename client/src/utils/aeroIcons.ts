@@ -1,4 +1,12 @@
-import { brown, crimson, cyan, indigo, plum, teal } from "@radix-ui/colors";
+import {
+	brown,
+	crimson,
+	cyan,
+	indigo,
+	orange,
+	plum,
+	teal,
+} from "@radix-ui/colors";
 import type { Map as Maplibre } from "maplibre-gl";
 
 const iconGlob = import.meta.glob<string>("../assets/icons/carbon/*.svg", {
@@ -38,6 +46,9 @@ const colorMap = {
 	"obs-wind-turbine": plum.plum9,
 	"obs-major-lit": plum.plum9,
 	"obs-minor-lit": plum.plum9,
+	"diag-atc-tower": cyan.cyan9,
+	"diag-windsock": orange.orange9,
+	"diag-windsock-lit": orange.orange9,
 };
 
 type CachedIcon = {
@@ -95,6 +106,37 @@ const CYAN_ICON_IDS = new Set([
 	"apt-civil-paved-small",
 ]);
 
+function wrapSvgWithHalo(
+	svgContent: string,
+	haloColor: string,
+	haloOpacity: number,
+): string {
+	const svgMatch = svgContent.match(/<svg[^>]*>/);
+	if (!svgMatch) return svgContent;
+
+	const svgStart = svgMatch[0];
+	const svgTagEnd = svgContent.indexOf(svgStart) + svgStart.length;
+	const filterDef = `
+        <defs>
+          <filter id="icon-halo" x="-50%" y="-50%" width="200%" height="200%">
+            <feMorphology in="SourceAlpha" operator="dilate" radius="1" result="dilated"/>
+            <feFlood flood-color="${haloColor}" flood-opacity="${haloOpacity}" result="haloColor"/>
+            <feComposite in="haloColor" in2="dilated" operator="in" result="halo"/>
+            <feMerge>
+              <feMergeNode in="halo"/>
+              <feMergeNode in="SourceGraphic"/>
+            </feMerge>
+          </filter>
+        </defs>
+        <g filter="url(#icon-halo)">
+      `;
+	return (
+		svgContent.slice(0, svgTagEnd) +
+		filterDef +
+		svgContent.slice(svgTagEnd).replace(/<\/svg>\s*$/, "</g></svg>")
+	);
+}
+
 function buildIconsForTheme(
 	haloColor: string,
 	haloOpacity: number,
@@ -114,31 +156,7 @@ function buildIconsForTheme(
 		if (!id || typeof svgContent !== "string") continue;
 
 		// Inject the halo filter into the SVG content
-		let finalSvg = svgContent;
-		const svgMatch = svgContent.match(/<svg[^>]*>/);
-		if (svgMatch) {
-			const svgStart = svgMatch[0];
-			const svgTagEnd = svgContent.indexOf(svgStart) + svgStart.length;
-
-			const filterDef = `
-        <defs>
-          <filter id="icon-halo" x="-50%" y="-50%" width="200%" height="200%">
-            <feMorphology in="SourceAlpha" operator="dilate" radius="1" result="dilated"/>
-            <feFlood flood-color="${haloColor}" flood-opacity="${haloOpacity}" result="haloColor"/>
-            <feComposite in="haloColor" in2="dilated" operator="in" result="halo"/>
-            <feMerge>
-              <feMergeNode in="halo"/>
-              <feMergeNode in="SourceGraphic"/>
-            </feMerge>
-          </filter>
-        </defs>
-        <g filter="url(#icon-halo)">
-      `;
-			finalSvg =
-				svgContent.slice(0, svgTagEnd) +
-				filterDef +
-				svgContent.slice(svgTagEnd).replace(/<\/svg>\s*$/, "</g></svg>");
-		}
+		const finalSvg = wrapSvgWithHalo(svgContent, haloColor, haloOpacity);
 		const color = colorMap[id as keyof typeof colorMap] ?? indigo.indigo9;
 		const finalColoredSvg = finalSvg
 			.replace(/fill="currentColor"/g, `fill="${color}"`)

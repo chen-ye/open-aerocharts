@@ -1,5 +1,5 @@
-import { PROTOMAPS_BLACK_URL, PROTOMAPS_DARK_URL } from "../mapStyles";
-import type { AeronauticalLayerState } from "../types/AeronauticalLayerState";
+import { PROTOMAPS_BLACK_URL, PROTOMAPS_DARK_URL } from "../mapStyles.ts";
+import type { AeronauticalLayerState } from "../types/AeronauticalLayerState.ts";
 
 export type ChartPresetId =
 	| "vfr-sectional"
@@ -35,6 +35,9 @@ const vfrSectionalLayers: AeronauticalLayerState = {
 	privateAirports: true,
 	heliports: true,
 	otherAirports: true,
+	airportDiagrams: true,
+	surfaceMarkings: true,
+	airportHotspots: false,
 
 	showAirspaceMaster: true,
 	controlledAirspace: true,
@@ -78,6 +81,9 @@ const ifrLowLayers: AeronauticalLayerState = {
 	privateAirports: false,
 	heliports: false,
 	otherAirports: false,
+	airportDiagrams: true,
+	surfaceMarkings: true,
+	airportHotspots: false,
 
 	showAirspaceMaster: true,
 	controlledAirspace: true,
@@ -155,6 +161,9 @@ export const CHART_PRESETS: readonly ChartPreset[] = [
 		showTerrain: false,
 		layers: {
 			...ifrLowLayers,
+			airportDiagrams: false,
+			surfaceMarkings: false,
+			airportHotspots: false,
 			controlledAirspace: false,
 			trsa: false,
 			classE: false,
@@ -199,14 +208,23 @@ function layersMatchEffectively(
 	}
 
 	if (a.showAirportsMaster !== b.showAirportsMaster) return false;
-	if (
-		a.showAirportsMaster &&
-		(a.publicAirports !== b.publicAirports ||
+	if (a.showAirportsMaster) {
+		if (
+			a.publicAirports !== b.publicAirports ||
 			a.privateAirports !== b.privateAirports ||
 			a.heliports !== b.heliports ||
-			a.otherAirports !== b.otherAirports)
-	) {
-		return false;
+			a.otherAirports !== b.otherAirports ||
+			a.airportDiagrams !== b.airportDiagrams
+		) {
+			return false;
+		}
+		if (
+			a.airportDiagrams &&
+			(a.surfaceMarkings !== b.surfaceMarkings ||
+				a.airportHotspots !== b.airportHotspots)
+		) {
+			return false;
+		}
 	}
 
 	if (a.showAirspaceMaster !== b.showAirspaceMaster) return false;

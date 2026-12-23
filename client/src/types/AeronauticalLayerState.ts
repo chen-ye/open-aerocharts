@@ -11,6 +11,9 @@ export interface AeronauticalLayerState {
 	privateAirports: boolean;
 	heliports: boolean;
 	otherAirports: boolean;
+	airportDiagrams: boolean;
+	surfaceMarkings: boolean;
+	airportHotspots: boolean;
 
 	// Airspace
 	showAirspaceMaster: boolean;
@@ -60,6 +63,9 @@ export const defaultAeronauticalState: AeronauticalLayerState = {
 	privateAirports: false,
 	heliports: false,
 	otherAirports: false,
+	airportDiagrams: true,
+	surfaceMarkings: true,
+	airportHotspots: false,
 
 	showAirspaceMaster: true,
 	controlledAirspace: true,
