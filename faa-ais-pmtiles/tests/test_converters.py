@@ -241,6 +241,7 @@ class TestModeCAirspace(unittest.TestCase):
                 shp_dir=empty_shp,
                 sua_path=empty_sua,
                 mode_c_path=raw_path,
+                boundary_path=os.path.join(tmpdir, "missing_boundary.geojson"),
             )
             gdf = gpd.read_file(out_critical, engine="pyogrio")
             self.assertEqual(len(gdf), 1)

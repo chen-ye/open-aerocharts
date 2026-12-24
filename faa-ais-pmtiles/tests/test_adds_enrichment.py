@@ -9,6 +9,7 @@ import shapefile
 from shapely.geometry import Polygon
 
 from src.adds import fetch as adds_fetch
+from src.adds.airspaces_3d import BIT_TRSA, classify_3d_bit
 from src.adds.convert import convert_airspaces, convert_boundary_airspace, convert_sua
 from src.osm import fetch as osm_fetch
 from src.vfr import fetch as vfr_fetch
@@ -259,6 +260,7 @@ class TestAddsSuaMetadataEnrichment(unittest.TestCase):
                 shp_dir=shp_dir,
                 sua_path=sua_path,
                 mode_c_path=mode_c_path,
+                boundary_path=os.path.join(tmpdir, "missing_boundary.geojson"),
             )
 
             gdf = gpd.read_file(out_critical, engine="pyogrio")
@@ -377,6 +379,92 @@ class TestBoundaryAirspaceBufferCleanup(unittest.TestCase):
             self.assertEqual(row["name"], "ANCHORAGE OCEANIC FIR")
             self.assertFalse(row.geometry.is_empty)
             self.assertTrue(row.geometry.is_valid)
+
+    def test_trsa_routes_to_airspaces_and_excluded_from_boundary(self) -> None:
+        raw_geojson = {
+            "type": "FeatureCollection",
+            "features": [
+                {
+                    "type": "Feature",
+                    "geometry": {
+                        "type": "Polygon",
+                        "coordinates": [[[-116.6, 33.7], [-116.3, 33.7], [-116.3, 33.9], [-116.6, 33.9], [-116.6, 33.7]]],
+                    },
+                    "properties": {
+                        "NAME": "PALM SPRINGS TRSA",
+                        "IDENT": "KPSP",
+                        "TYPE_CODE": "TRSA",
+                        "LOCAL_TYPE": "TRSA",
+                        "SECTOR": " AREA A ",
+                        "UPPER_VAL": 10000,
+                        "UPPER_UOM": "FT",
+                        "UPPER_CODE": "MSL",
+                        "LOWER_VAL": 0,
+                        "LOWER_UOM": "FT",
+                        "LOWER_CODE": "SFC",
+                    },
+                },
+                {
+                    "type": "Feature",
+                    "geometry": {
+                        "type": "Polygon",
+                        "coordinates": [[[-122.0, 37.0], [-121.0, 37.0], [-121.0, 38.0], [-122.0, 38.0], [-122.0, 37.0]]],
+                    },
+                    "properties": {
+                        "NAME": "OAKLAND ARTCC",
+                        "IDENT": "ZOA",
+                        "TYPE_CODE": "ARTCC",
+                        "LOCAL_TYPE": "ARTCC",
+                        "UPPER_VAL": -9998,
+                        "UPPER_UOM": None,
+                        "UPPER_CODE": "UNLTD",
+                        "LOWER_VAL": 0,
+                        "LOWER_UOM": "FT",
+                        "LOWER_CODE": "SFC",
+                    },
+                },
+            ],
+        }
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            raw_path = os.path.join(tmpdir, "boundary_raw.geojson")
+            out_boundary = os.path.join(tmpdir, "boundary.fgb")
+            out_critical = os.path.join(tmpdir, "airspaces.fgb")
+            out_e = os.path.join(tmpdir, "airspaces_e.fgb")
+            with open(raw_path, "w") as f:
+                json.dump(raw_geojson, f)
+
+            convert_airspaces(
+                output_critical=out_critical,
+                output_e=out_e,
+                shp_dir=os.path.join(tmpdir, "missing_shp"),
+                sua_path=os.path.join(tmpdir, "missing_sua.geojson"),
+                mode_c_path=os.path.join(tmpdir, "missing_mode_c.geojson"),
+                boundary_path=raw_path,
+            )
+            convert_boundary_airspace(raw_path=raw_path, output=out_boundary)
+
+            gdf_air = gpd.read_file(out_critical, engine="pyogrio")
+            self.assertEqual(len(gdf_air), 1)
+            trsa = gdf_air.iloc[0]
+            self.assertEqual(trsa["name"], "PALM SPRINGS TRSA")
+            self.assertEqual(trsa["type"], "TRSA")
+            self.assertEqual(trsa["airspace_class"], "TRSA")
+            self.assertEqual(trsa["local_type"], "TRSA")
+            self.assertFalse(bool(trsa["is_sua"]))
+            self.assertEqual(trsa["lower_limit"], "SFC")
+            self.assertEqual(trsa["upper_limit"], "10000")
+            self.assertAlmostEqual(float(trsa["lower_m"]), 0.0)
+            self.assertAlmostEqual(float(trsa["upper_m"]), 10000.0 * 0.3048)
+            self.assertTrue(bool(trsa["lower_is_agl"]))
+            self.assertFalse(bool(trsa["upper_is_agl"]))
+            self.assertEqual(trsa["sector"], "AREA A")
+            self.assertEqual(classify_3d_bit(trsa["is_sua"], trsa["airspace_class"]), BIT_TRSA)
+
+            gdf_bnd = gpd.read_file(out_boundary, engine="pyogrio")
+            self.assertEqual(len(gdf_bnd), 1)
+            self.assertEqual(gdf_bnd.iloc[0]["type"], "ARTCC")
+            self.assertEqual(len(gdf_bnd[gdf_bnd["type"] == "TRSA"]), 0)
 
 
 class TestAddsFetcherMigration(unittest.TestCase):

@@ -774,6 +774,32 @@ def main():
             "layer": "waypoints",
             "matches": {"id": "KL12G", "type": "named"},
         },
+        {
+            "name": "PALM SPRINGS TRSA in airspaces at Z8",
+            "file": "airspaces.pmtiles",
+            "z": 8,
+            "x": 45,
+            "y": 102,
+            "layer": "airspaces",
+            "matches": {
+                "name": "PALM SPRINGS TRSA",
+                "type": "TRSA",
+                "airspace_class": "TRSA",
+                "is_sua": False,
+                "lower_limit": "SFC",
+                "upper_limit": "10000",
+            },
+        },
+        {
+            "name": "TRSA excluded from boundary_airspace at Z8",
+            "file": "boundary.pmtiles",
+            "z": 8,
+            "x": 45,
+            "y": 102,
+            "layer": "boundary_airspace",
+            "matches": {"type": "TRSA"},
+            "expect_absent": True,
+        },
     ]
 
     failed = False

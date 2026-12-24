@@ -236,6 +236,69 @@ def convert_mode_c(raw_path: str = "data/mode_c_raw.geojson") -> list[geojson.Fe
 
 
 # ---------------------------------------------------------------------------
+# TRSA (ADDS Boundary Airspace GeoJSON)
+# ---------------------------------------------------------------------------
+
+
+def convert_trsa(raw_path: str = "data/boundary_airspace_raw.geojson") -> list[geojson.Feature]:
+    """Read TRSA polygons from boundary airspace GeoJSON and return airspace-compatible features."""
+    if not os.path.exists(raw_path):
+        print(f"  Boundary airspace file not found at {raw_path}")
+        return []
+
+    with open(raw_path) as f:
+        data = json.load(f)
+
+    features: list[geojson.Feature] = []
+    for ft in data.get("features", []):
+        raw_props = ft.get("properties", {})
+        type_code = (raw_props.get("TYPE_CODE") or "").strip().upper()
+        if type_code != "TRSA":
+            continue
+        geom = ft.get("geometry")
+        if geom is None:
+            continue
+
+        name = (raw_props.get("NAME") or raw_props.get("IDENT") or "").strip()
+        upper_val = normalize_boundary_limit(
+            raw_props.get("UPPER_VAL"),
+            raw_props.get("UPPER_UOM"),
+            raw_props.get("UPPER_CODE"),
+        )
+        lower_val = normalize_boundary_limit(
+            raw_props.get("LOWER_VAL"),
+            raw_props.get("LOWER_UOM"),
+            raw_props.get("LOWER_CODE"),
+        )
+
+        upper_code = (raw_props.get("UPPER_CODE") or "").strip().upper()
+        lower_code = (raw_props.get("LOWER_CODE") or "").strip().upper()
+
+        features.append(
+            geojson.Feature(
+                geometry=geom,
+                properties={
+                    "name": name,
+                    "type": "TRSA",
+                    "airspace_class": "TRSA",
+                    "is_sua": False,
+                    "upper_limit": upper_val,
+                    "lower_limit": lower_val,
+                    "upper_m": parse_altitude(upper_val) * 0.3048,
+                    "lower_m": parse_altitude(lower_val) * 0.3048,
+                    "upper_is_agl": upper_code in ("SFC", "HEI"),
+                    "lower_is_agl": lower_code in ("SFC", "HEI"),
+                    "local_type": "TRSA",
+                    "sector": "" if raw_props.get("SECTOR") is None else str(raw_props.get("SECTOR")).strip(),
+                },
+            )
+        )
+
+    print(f"  {len(features)} TRSA features")
+    return features
+
+
+# ---------------------------------------------------------------------------
 # Airspaces (merged output)
 # ---------------------------------------------------------------------------
 
@@ -246,8 +309,9 @@ def convert_airspaces(
     shp_dir: str = "shapefiles",
     sua_path: str = "data/sua_raw.geojson",
     mode_c_path: str = "data/mode_c_raw.geojson",
+    boundary_path: str = "data/boundary_airspace_raw.geojson",
 ) -> None:
-    """Merge controlled airspace, SUA, and Mode C veils into High-Priority and Class E files."""
+    """Merge controlled airspace, SUA, Mode C veils, and TRSA into High-Priority and Class E files."""
     print("Processing controlled airspace (shapefiles)...")
     controlled = convert_class_airspace(shp_dir=shp_dir)
 
@@ -257,7 +321,10 @@ def convert_airspaces(
     print("Processing Mode C veils (ArcGIS GeoJSON)...")
     mode_c = convert_mode_c(raw_path=mode_c_path)
 
-    all_features = controlled + sua + mode_c
+    print("Processing TRSA (Boundary Airspace GeoJSON)...")
+    trsa = convert_trsa(raw_path=boundary_path)
+
+    all_features = controlled + sua + mode_c + trsa
     if not all_features:
         print("  No airspace features found, skipping.")
         return
@@ -298,7 +365,7 @@ def convert_airspaces(
             gdf[col] = ""
     gdf[dissolution_cols] = gdf[dissolution_cols].fillna("")
 
-    # Split: Class E goes to enroute, everything else (B, C, D, SUA) is critical
+    # Split: Class E goes to enroute, everything else (B, C, D, SUA, MODE_C, TRSA) is critical
     is_e = gdf["airspace_class"] == "E"
     gdf_e = gdf[is_e].copy()
     gdf_critical = gdf[~is_e].copy()
@@ -389,6 +456,8 @@ def convert_boundary_airspace(
             continue
 
         type_code = (raw.get("TYPE_CODE") or "").strip().upper()
+        if type_code == "TRSA":
+            continue
         name = (raw.get("NAME") or raw.get("IDENT") or "").strip()
 
         features.append(
