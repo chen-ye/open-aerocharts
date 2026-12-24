@@ -30,6 +30,9 @@ from src.dtpp import (
     RGB_PAVEMENT_GRAY,
 )
 from src.dtpp.georef import (
+    _MAX_MEDIAN_EDGE_ERR_M,
+    _MIN_RUNWAY_IOU,
+    _MIN_WIDTH_NORMALIZED_IOU,
     AirportRef,
     apply_affine_geom,
     apply_affine_pt,
@@ -359,7 +362,11 @@ def classify_defect_bucket(
 
     iou = rec.get("runway_iou")
     err = rec.get("median_edge_err_m")
-    if (iou is not None and float(iou) < 0.75) or (err is not None and float(err) > 3.0):
+    wn_iou = rec.get("width_normalized_iou")
+    wn_verified = rec.get("verification_method") == "width_normalized" and (wn_iou is None or float(wn_iou) >= _MIN_WIDTH_NORMALIZED_IOU)
+    if not wn_verified and (
+        (iou is not None and float(iou) < _MIN_RUNWAY_IOU) or (err is not None and float(err) > _MAX_MEDIAN_EDGE_ERR_M)
+    ):
         return "georef_bug"
 
     tx_gain = float(metrics.get("tx_f2_gain") or 0.0)
@@ -1030,10 +1037,12 @@ def generate_report_markdown(
     ]
     if total_listed is not None:
         lines.append(f"| Total APD PDFs listed (`d-TPP_Metafile.xml`) | {total_listed} | — |")
+    n_verified_wn = sum(1 for _, r in verified_recs if r.get("verification_method") == "width_normalized")
+    wn_note = f" ({n_verified_wn} width-normalized)" if n_verified_wn else ""
     lines.extend(
         [
             f"| Selected APDs | {selected} | Civil non-`AM` + hotspot military |",
-            f"| Verified alignment | {n_verified} | {pct_verified:.1f}% of selected |",
+            f"| Verified alignment | {n_verified} | {pct_verified:.1f}% of selected{wn_note} |",
             f"| Rejected (OSM fallback) | {n_rejected} | {pct_rejected:.1f}% of selected |",
             f"| Pavement emitted (`dtpp_pavement_raw.geojson`) | {pav_feats} | {pav_apts} distinct airports |",
             f"| Hot spots emitted (`dtpp_hotspots_raw.geojson`) | {hs_feats} | {hs_apts} distinct airports |",
@@ -1118,7 +1127,10 @@ def generate_report_markdown(
     total_flagged = sum(len(v) for v in bucketed.values())
 
     bucket_criteria = {
-        "georef_bug": "Non-military rejection, or verified with `runway_iou < 0.75` or `median_edge_err_m > 3.0`",
+        "georef_bug": (
+            f"Non-military rejection, or verified without `verification_method == width_normalized` "
+            f"and (`runway_iou < {_MIN_RUNWAY_IOU:.2f}` or `median_edge_err_m > {_MAX_MEDIAN_EDGE_ERR_M:.1f}`)"
+        ),
         "joint_rigid_shift": "`tx_f2_gain >= +0.15` and `apron_cov_delta >= +0.02` (±30 m, step 3 m)",
         "parallel_taxiway_offset": "`tx_f2_gain >= +0.15` and `apron_cov_delta < +0.02` (±30 m, step 3 m)",
         "missing_in_dtpp": "`absent_osm_apron_m2 >= 5000`, `d_p90_m >= 50`, and `tx_f2_gain < 0.12`",
@@ -1207,7 +1219,10 @@ def generate_report_markdown(
                 sep += " :--- |"
             lines.extend([hdr, sep])
             for aid, r, m in items:
-                status = "verified_wn" if r.get("verified") else str(r.get("reject_reason") or "unknown")
+                if r.get("verified"):
+                    status = "verified_wn" if r.get("verification_method") == "width_normalized" else "verified_low_iou"
+                else:
+                    status = str(r.get("reject_reason") or "unknown")
                 row = (
                     f"| `{aid}` | `{status}` | {_fmt_opt(r.get('runway_iou'), '.4f')} | "
                     f"{_fmt_opt(r.get('median_edge_err_m'), '.2f')} | {_fmt_opt(m.get('frac2'), '.4f')} | "

@@ -18,7 +18,7 @@ from src.adds import convert as shp_to_fgb
 from src.adds import fetch as fetch_airspace_shp
 from src.cifp import convert as cifp_to_fgb
 from src.cifp import fetch as fetch_cifp
-from src.common.utils import get_cycle_dates
+from src.common.utils import fgb_to_geojsonl, get_cycle_dates
 from src.diagrams import build_surface
 from src.dtpp import fetch as dtpp_fetch
 from src.dtpp import georef as dtpp_georef
@@ -57,6 +57,22 @@ def run_cmd(cmd):
 def fetch_nasr_wrapper():
     # Fetch NASR metadata (caching is handled within fetch_nasr.py)
     fetch_nasr.get_airport_metadata()
+
+
+def _fgb_layer_arg(layer_name: str, fgb_path: str, required: bool = False) -> str | None:
+    """Convert an .fgb layer file to .geojsonl for Tippecanoe and return its -L argument."""
+    if not os.path.exists(fgb_path):
+        if required:
+            raise FileNotFoundError(f"Required layer input not found: {fgb_path}")
+        return None
+    stem, _ = os.path.splitext(fgb_path)
+    geojsonl_path = f"{stem}.geojsonl"
+    count = fgb_to_geojsonl(fgb_path, geojsonl_path)
+    if count == 0:
+        if required:
+            raise ValueError(f"Required layer input is empty: {fgb_path}")
+        return None
+    return f"-L {layer_name}:{geojsonl_path}"
 
 
 def _resolve_cycle_date(cycle: str | None) -> str:
@@ -163,14 +179,16 @@ def main():
         "--no-feature-limit --no-tile-size-limit --buffer=25 --no-clipping -f "
         "-l airspaces data/airspaces.fgb"
     )
-    enroute_layers = [
-        "-L airways:data/airways.fgb",
-        "-L airspaces:data/airspaces_e.fgb",
-    ]
-    if os.path.exists("data/grid_mora_lines.fgb"):
-        enroute_layers.append("-L grid_mora_lines:data/grid_mora_lines.fgb")
-    if os.path.exists("data/grid_mora_labels.fgb"):
-        enroute_layers.append("-L grid_mora_labels:data/grid_mora_labels.fgb")
+    enroute_layers = []
+    for layer_name, path, required in [
+        ("airways", "data/airways.fgb", True),
+        ("airspaces", "data/airspaces_e.fgb", True),
+        ("grid_mora_lines", "data/grid_mora_lines.fgb", False),
+        ("grid_mora_labels", "data/grid_mora_labels.fgb", False),
+    ]:
+        arg = _fgb_layer_arg(layer_name, path, required=required)
+        if arg:
+            enroute_layers.append(arg)
 
     cmd_enroute = "uv run tippecanoe -Z0 -z8 -r1 -o output/enroute.pmtiles --no-feature-limit --no-tile-size-limit -f " + " ".join(
         enroute_layers
@@ -181,20 +199,28 @@ def main():
     cmd_boundary = "uv run tippecanoe -Z0 -z8 -o output/boundary.pmtiles --no-feature-limit --no-tile-size-limit -f " + " ".join(
         boundary_layers
     )
+    airports_navaids_layers = ["-L airports:data/airports.geojson"]
+    for layer_name, path in [
+        ("navaids", "data/navaids.fgb"),
+        ("localizers", "data/localizers.fgb"),
+    ]:
+        arg = _fgb_layer_arg(layer_name, path, required=True)
+        if arg:
+            airports_navaids_layers.append(arg)
     cmd_airports_navaids = (
         "uv run tippecanoe -Z0 -z10 -o output/airports_navaids.pmtiles --no-feature-limit --no-tile-size-limit -f "
-        "--order-by=rank --order-smallest-first "
-        "-L airports:data/airports.geojson "
-        "-L navaids:data/navaids.fgb "
-        "-L localizers:data/localizers.fgb "
+        "--order-by=rank --order-smallest-first " + " ".join(airports_navaids_layers)
     )
-    waypoints_obstacles_layers = [
-        "-L waypoints:data/waypoints.fgb",
-        "-L holding_patterns:data/holding_patterns.fgb",
-        "-L obstacles:data/obstacles.fgb",
-    ]
-    if os.path.exists("data/parachute_areas.fgb"):
-        waypoints_obstacles_layers.append("-L parachute_areas:data/parachute_areas.fgb")
+    waypoints_obstacles_layers = []
+    for layer_name, path, required in [
+        ("waypoints", "data/waypoints.fgb", True),
+        ("holding_patterns", "data/holding_patterns.fgb", True),
+        ("obstacles", "data/obstacles.fgb", True),
+        ("parachute_areas", "data/parachute_areas.fgb", False),
+    ]:
+        arg = _fgb_layer_arg(layer_name, path, required=required)
+        if arg:
+            waypoints_obstacles_layers.append(arg)
 
     cmd_waypoints_obstacles = (
         "uv run tippecanoe -Z0 -z10 -o output/waypoints_obstacles.pmtiles --drop-fraction-as-needed -f "
@@ -203,8 +229,7 @@ def main():
     diagram_layers = [
         ("runways", "data/diagrams/runways.geojsonl"),
         ("runway_labels", "data/diagrams/runway_labels.geojsonl"),
-        ("am_aprons", "data/diagrams/am_aprons.geojsonl"),
-        ("am_taxiways", "data/diagrams/am_taxiways.geojsonl"),
+        ("surface_pavement", "data/diagrams/surface_pavement.geojsonl"),
         ("taxiway_centerlines", "data/diagrams/taxiway_centerlines.geojsonl"),
         ("stopways", "data/diagrams/stopways.geojsonl"),
         ("hold_shorts", "data/diagrams/hold_shorts.geojsonl"),
@@ -231,7 +256,11 @@ def main():
         ("wind_farms", "data/wind_farms.fgb"),
         ("powerlines", "data/powerlines.geojson"),
     ]:
-        if os.path.exists(path):
+        if path.endswith(".fgb"):
+            arg = _fgb_layer_arg(layer_name, path, required=False)
+            if arg:
+                vfr_layers.append(arg)
+        elif os.path.exists(path):
             vfr_layers.append(f"-L {layer_name}:{path}")
 
     commands = [

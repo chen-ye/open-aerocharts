@@ -194,6 +194,27 @@ class TestDtppReport(unittest.TestCase):
         self.assertEqual(classify_defect_bucket(mil_rej, {}, is_military_pdf=False), "georef_bug")
         wn_bug = {"verified": True, "runway_iou": 0.62, "median_edge_err_m": 4.5}
         self.assertEqual(classify_defect_bucket(wn_bug, {}, is_military_pdf=False), "georef_bug")
+        wn_raw_fail = {"verified": True, "verification_method": "raw", "runway_iou": 0.62, "median_edge_err_m": 4.5}
+        self.assertEqual(classify_defect_bucket(wn_raw_fail, {}, is_military_pdf=False), "georef_bug")
+        wn_low = {
+            "verified": True,
+            "verification_method": "width_normalized",
+            "width_normalized_iou": 0.80,
+            "runway_iou": 0.62,
+            "median_edge_err_m": 4.5,
+        }
+        self.assertEqual(classify_defect_bucket(wn_low, {}, is_military_pdf=False), "georef_bug")
+        # Verified width-normalized records (like KPMD/KSNA) are not georef bugs,
+        # and shifted ones (like KRNM/KJAN) surface in joint_rigid_shift instead.
+        wn_ok = {
+            "verified": True,
+            "verification_method": "width_normalized",
+            "width_normalized_iou": 0.9691,
+            "runway_iou": 0.2487,
+            "median_edge_err_m": 52.88,
+        }
+        self.assertIsNone(classify_defect_bucket(wn_ok, {"frac2": 0.9156, "out2_m": 800.0}, is_military_pdf=False))
+        self.assertEqual(classify_defect_bucket(wn_ok, m_joint, is_military_pdf=False), "joint_rigid_shift")
 
     def test_report_lists_all_warnings_without_truncation(self) -> None:
         georef = {

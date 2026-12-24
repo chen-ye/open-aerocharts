@@ -150,11 +150,15 @@ class TestEvaluateAgainstOracleAndJeppesen(unittest.TestCase):
             ],
         )
         _write_geojsonl(
-            self.diagrams_dir / "am_aprons.geojsonl",
+            self.diagrams_dir / "surface_pavement.geojsonl",
             [
-                {"type": "Feature", "properties": {"airport_id": "KOK1", "source": "AM"}, "geometry": mapping(self.pav)},
-                {"type": "Feature", "properties": {"airport_id": "KPAV", "source": "DTPP"}, "geometry": mapping(self.shifted_pav)},
-                {"type": "Feature", "properties": {"airport_id": "KCL1", "source": "AM"}, "geometry": mapping(self.pav)},
+                {"type": "Feature", "properties": {"airport_id": "KOK1", "kind": "apron", "source": "AM"}, "geometry": mapping(self.pav)},
+                {
+                    "type": "Feature",
+                    "properties": {"airport_id": "KPAV", "kind": "mixed", "source": "DTPP"},
+                    "geometry": mapping(self.shifted_pav),
+                },
+                {"type": "Feature", "properties": {"airport_id": "KCL1", "kind": "apron", "source": "AM"}, "geometry": mapping(self.pav)},
             ],
         )
         _write_geojsonl(

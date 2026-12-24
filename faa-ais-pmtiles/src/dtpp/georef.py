@@ -58,6 +58,7 @@ _MIN_SCALE_M_PER_PT = 1.5
 _MAX_SCALE_M_PER_PT = 40.0
 _MIN_RUNWAY_IOU = 0.75
 _MAX_MEDIAN_EDGE_ERR_M = 3.0
+_MIN_WIDTH_NORMALIZED_IOU = 0.85
 _MAX_ANISOTROPY = 0.015
 _MAX_SHEAR_DEG = 1.0
 _GRATICULE_SNAP_TOL_PT = 3.0
@@ -1941,7 +1942,7 @@ def _check_width_normalized_pass(
     inter = pred_u.intersection(ref.rwy_union_aeqd).area
     union = pred_u.area + ref_area - inter
     norm_iou = inter / union if union > 0.0 else 0.0
-    return (norm_iou >= 0.85), norm_iou
+    return (norm_iou >= _MIN_WIDTH_NORMALIZED_IOU), norm_iou
 
 
 def georeference_apd(
@@ -1978,6 +1979,8 @@ def georeference_apd(
         "osm_taxiway_frac2": None,
         "osm_taxiway_out2_m": None,
         "verified": False,
+        "verification_method": None,
+        "width_normalized_iou": None,
         "reject_reason": None,
         "has_unmasked_inset_warning": has_inset_warn,
     }
@@ -2096,10 +2099,14 @@ def georeference_apd(
         base["reject_reason"] = "low_centerline_containment"
     elif refined_iou >= _MIN_RUNWAY_IOU and math.isfinite(edge_err) and edge_err <= _MAX_MEDIAN_EDGE_ERR_M:
         base["verified"] = True
+        base["verification_method"] = "raw"
     else:
-        wn_ok, _wn_iou = _check_width_normalized_pass(eval_ribbons, m_final, ref)
+        wn_ok, wn_iou = _check_width_normalized_pass(eval_ribbons, m_final, ref)
+        if wn_iou > 0.0:
+            base["width_normalized_iou"] = round(wn_iou, 4)
         if wn_ok:
             base["verified"] = True
+            base["verification_method"] = "width_normalized"
         elif refined_iou < _MIN_RUNWAY_IOU:
             base["reject_reason"] = "low_runway_iou"
         else:

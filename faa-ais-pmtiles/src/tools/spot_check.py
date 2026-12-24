@@ -154,8 +154,7 @@ def _run_surface_and_enrichment_checks(output_dir, decode_cached):
     z10_ksfo = parse_tile_layers(decode_cached(diag_path, 10, 163, 396))
     z10_rwys = z10_ksfo.get("runways", [])
     z10_higher_layers = (
-        "am_aprons",
-        "am_taxiways",
+        "surface_pavement",
         "runway_labels",
         "atc_towers",
         "hotspots",
@@ -186,18 +185,20 @@ def _run_surface_and_enrichment_checks(output_dir, decode_cached):
         z11_layers = parse_tile_layers(decode_cached(diag_path, 11, x, y))
         z13_only = ("gates", "hold_shorts", "taxiway_centerlines")
         leaked = {k: len(z11_layers.get(k, [])) for k in z13_only if z11_layers.get(k)}
-        if not z11_layers.get("am_aprons") or not z11_layers.get("am_taxiways"):
+        z11_pav = z11_layers.get("surface_pavement", [])
+        z11_kinds = {f.get("properties", {}).get("kind") for f in z11_pav}
+        if not {"apron", "taxiway"}.issubset(z11_kinds):
             record(
-                f"Diagram Z11 zoom gate: {apt} aprons & taxiways (11/{x}/{y})",
-                f"Missing am_aprons ({len(z11_layers.get('am_aprons', []))}) or am_taxiways ({len(z11_layers.get('am_taxiways', []))})",
+                f"Diagram Z11 zoom gate: {apt} surface_pavement aprons & taxiways (11/{x}/{y})",
+                f"Expected apron & taxiway kinds in surface_pavement, got count={len(z11_pav)} kinds={z11_kinds}",
             )
         elif leaked:
             record(
-                f"Diagram Z11 zoom gate: {apt} aprons & taxiways (11/{x}/{y})",
+                f"Diagram Z11 zoom gate: {apt} surface_pavement aprons & taxiways (11/{x}/{y})",
                 f"Z13 layers leaked into Z11: {leaked}",
             )
         else:
-            record(f"Diagram Z11 zoom gate: {apt} aprons & taxiways (11/{x}/{y})", None)
+            record(f"Diagram Z11 zoom gate: {apt} surface_pavement aprons & taxiways (11/{x}/{y})", None)
 
     for apt, (x, y) in (("KSFO", (655, 1585)), ("KABQ", (835, 1621))):
         z12_layers = parse_tile_layers(decode_cached(diag_path, 12, x, y))
@@ -314,34 +315,38 @@ def _run_surface_and_enrichment_checks(output_dir, decode_cached):
     else:
         record("KSFO 28R runway_labels ALSF2/rabbit/lighting/VGSI/bearing (14/2623/6342)", None)
 
-    # am_aprons FAA-over-OSM deduplication & coded apron_oper at KSFO/KABQ,
-    # plus 3-tier AM > DTPP > OSM checks at KOAK, KSQL, KTRK, KPAO, and KHAF
+    # surface_pavement single-source AM > DTPP > OSM checks across KSFO, KABQ, KOAK, KSQL, KTRK, KPAO, and KHAF
     for apt, tile_layers, coord_str in (
         ("KSFO", ksfo_z14, "14/2622/6341"),
         ("KABQ", kabq_z14, "14/3340/6487"),
     ):
-        aprons = [f["properties"] for f in tile_layers.get("am_aprons", []) if f.get("properties", {}).get("airport_id") == apt]
-        osm_dups = [p for p in aprons if p.get("source") == "OSM"]
-        bad_oper = [p for p in aprons if p.get("source") != "AM" or p.get("apron_oper") not in {"2", "5", "7"}]
+        pav = [f["properties"] for f in tile_layers.get("surface_pavement", []) if f.get("properties", {}).get("airport_id") == apt]
+        aprons = [p for p in pav if p.get("kind") == "apron"]
+        non_am = [p for p in pav if p.get("source") != "AM"]
+        bad_oper = [p for p in aprons if p.get("apron_oper") not in {"2", "5", "7"}]
         if not aprons:
-            record(f"{apt} am_aprons FAA AM deduplication & apron_oper ({coord_str})", "No aprons found")
-        elif osm_dups or bad_oper:
+            record(f"{apt} surface_pavement FAA AM single-source & apron_oper ({coord_str})", "No aprons found")
+        elif non_am or bad_oper:
             record(
-                f"{apt} am_aprons FAA AM deduplication & apron_oper ({coord_str})",
-                f"osm_dups={osm_dups}, bad_oper={bad_oper}",
+                f"{apt} surface_pavement FAA AM single-source & apron_oper ({coord_str})",
+                f"non_am={non_am}, bad_oper={bad_oper}",
             )
         else:
-            record(f"{apt} am_aprons FAA AM deduplication & apron_oper ({coord_str})", None)
+            record(f"{apt} surface_pavement FAA AM single-source & apron_oper ({coord_str})", None)
 
-    kabq_twys = [f["properties"] for f in kabq_z14.get("am_taxiways", []) if f.get("properties", {}).get("airport_id") == "KABQ"]
+    kabq_twys = [
+        f["properties"]
+        for f in kabq_z14.get("surface_pavement", [])
+        if f.get("properties", {}).get("airport_id") == "KABQ" and f.get("properties", {}).get("kind") == "taxiway"
+    ]
     kabq_hots = [f["properties"] for f in kabq_z14.get("hotspots", []) if f.get("properties", {}).get("airport_id") == "KABQ"]
     if not kabq_twys or not kabq_hots or any(p.get("source") != "AM" for p in kabq_twys + kabq_hots):
         record(
-            "KABQ am_taxiways & hotspots 100% AM (0 DTPP/OSM duplicates, 14/3340/6487)",
+            "KABQ surface_pavement taxiways & hotspots 100% AM (0 DTPP/OSM duplicates, 14/3340/6487)",
             f"twy_sources={ {p.get('source') for p in kabq_twys} }, hotspot_sources={ {p.get('source') for p in kabq_hots} }",
         )
     else:
-        record("KABQ am_taxiways & hotspots 100% AM (0 DTPP/OSM duplicates, 14/3340/6487)", None)
+        record("KABQ surface_pavement taxiways & hotspots 100% AM (0 DTPP/OSM duplicates, 14/3340/6487)", None)
 
     # KOAK: 3 DTPP hotspots (HS 1..3) with descriptions at Z12 + DTPP pavement covering Terminal 1 & South Cargo at Z14
     koak_z12 = parse_tile_layers(decode_cached(diag_path, 12, 657, 1583))
@@ -359,77 +364,83 @@ def _run_surface_and_enrichment_checks(output_dir, decode_cached):
     koak_south_z14 = parse_tile_layers(decode_cached(diag_path, 14, 2629, 6336))
     koak_dtpp_south = [
         f
-        for f in koak_south_z14.get("am_aprons", [])
-        if f.get("properties", {}).get("airport_id") == "KOAK" and f.get("properties", {}).get("source") == "DTPP"
+        for f in koak_south_z14.get("surface_pavement", [])
+        if f.get("properties", {}).get("airport_id") == "KOAK"
+        and f.get("properties", {}).get("source") == "DTPP"
+        and f.get("properties", {}).get("kind") == "mixed"
     ]
     koak_covers_t1 = any(_point_in_geojson_polygon(-122.214, 37.712, f.get("geometry", {})) for f in koak_dtpp_south)
     koak_covers_sc = any(_point_in_geojson_polygon(-122.223, 37.712, f.get("geometry", {})) for f in koak_dtpp_south)
     if not koak_dtpp_south or not koak_covers_t1 or not koak_covers_sc:
         record(
-            "KOAK DTPP pavement covering Terminal 1 & South Cargo ramp (14/2629/6336)",
+            "KOAK DTPP surface_pavement covering Terminal 1 & South Cargo ramp (14/2629/6336)",
             f"dtpp_count={len(koak_dtpp_south)}, covers_t1={koak_covers_t1}, covers_sc={koak_covers_sc}",
         )
     else:
-        record("KOAK DTPP pavement covering Terminal 1 & South Cargo ramp (14/2629/6336)", None)
+        record("KOAK DTPP surface_pavement covering Terminal 1 & South Cargo ramp (14/2629/6336)", None)
 
-    # KSQL: DTPP am_aprons covering West Ramp (lon < -122.251)
+    # KSQL: DTPP surface_pavement covering West Ramp (lon < -122.251)
     ksql_z14 = parse_tile_layers(decode_cached(diag_path, 14, 2628, 6347))
-    ksql_dtpp_aprons = [
+    ksql_dtpp_pav = [
         f
-        for f in ksql_z14.get("am_aprons", [])
-        if f.get("properties", {}).get("airport_id") == "KSQL" and f.get("properties", {}).get("source") == "DTPP"
+        for f in ksql_z14.get("surface_pavement", [])
+        if f.get("properties", {}).get("airport_id") == "KSQL"
+        and f.get("properties", {}).get("source") == "DTPP"
+        and f.get("properties", {}).get("kind") == "mixed"
     ]
-    ksql_has_west = any(lon < -122.251 for f in ksql_dtpp_aprons for lon, _lat in _iter_geom_coords(f.get("geometry", {}))) and any(
-        _point_in_geojson_polygon(-122.2515, 37.513, f.get("geometry", {})) for f in ksql_dtpp_aprons
+    ksql_has_west = any(lon < -122.251 for f in ksql_dtpp_pav for lon, _lat in _iter_geom_coords(f.get("geometry", {}))) and any(
+        _point_in_geojson_polygon(-122.2515, 37.513, f.get("geometry", {})) for f in ksql_dtpp_pav
     )
-    if not ksql_dtpp_aprons or not ksql_has_west:
+    if not ksql_dtpp_pav or not ksql_has_west:
         record(
-            "KSQL DTPP pavement covering West Ramp lon < -122.251 (14/2628/6347)",
-            f"dtpp_count={len(ksql_dtpp_aprons)}, has_west={ksql_has_west}",
+            "KSQL DTPP surface_pavement covering West Ramp lon < -122.251 (14/2628/6347)",
+            f"dtpp_count={len(ksql_dtpp_pav)}, has_west={ksql_has_west}",
         )
     else:
-        record("KSQL DTPP pavement covering West Ramp lon < -122.251 (14/2628/6347)", None)
+        record("KSQL DTPP surface_pavement covering West Ramp lon < -122.251 (14/2628/6347)", None)
 
-    # KTRK: DTPP HS 1 hotspot + DTPP main pavement + disjoint OSM newer ramp component
+    # KTRK: DTPP HS 1 hotspot + strict single-source DTPP surface_pavement (kind="mixed", zero OSM splice)
     ktrk_z14 = parse_tile_layers(decode_cached(diag_path, 14, 2724, 6242))
     ktrk_hots = [f["properties"] for f in ktrk_z14.get("hotspots", []) if f.get("properties", {}).get("airport_id") == "KTRK"]
     ktrk_hs1_ok = any(
         p.get("hot_id") == "HS 1" and p.get("source") == "DTPP" and str(p.get("description") or "").strip() for p in ktrk_hots
     )
-    ktrk_apron_sources = {
-        f.get("properties", {}).get("source") for f in ktrk_z14.get("am_aprons", []) if f.get("properties", {}).get("airport_id") == "KTRK"
-    }
-    if not ktrk_hs1_ok or not {"DTPP", "OSM"}.issubset(ktrk_apron_sources):
+    ktrk_pav = [f["properties"] for f in ktrk_z14.get("surface_pavement", []) if f.get("properties", {}).get("airport_id") == "KTRK"]
+    ktrk_sources = {p.get("source") for p in ktrk_pav}
+    ktrk_kinds = {p.get("kind") for p in ktrk_pav}
+    if not ktrk_hs1_ok or ktrk_sources != {"DTPP"} or ktrk_kinds != {"mixed"}:
         record(
-            "KTRK DTPP HS 1 & DTPP + disjoint OSM newer ramp (14/2724/6242)",
-            f"hots={ktrk_hots}, apron_sources={ktrk_apron_sources}",
+            "KTRK DTPP HS 1 & single-source DTPP mixed surface_pavement (14/2724/6242)",
+            f"hots={ktrk_hots}, sources={ktrk_sources}, kinds={ktrk_kinds}",
         )
     else:
-        record("KTRK DTPP HS 1 & DTPP + disjoint OSM newer ramp (14/2724/6242)", None)
+        record("KTRK DTPP HS 1 & single-source DTPP mixed surface_pavement (14/2724/6242)", None)
 
-    # KPAO: upgraded to DTPP main pavement with hold_shorts present
-    kpao_aprons = [f["properties"] for f in kpao_z14.get("am_aprons", []) if f.get("properties", {}).get("airport_id") == "KPAO"]
+    # KPAO: strict single-source DTPP mixed surface_pavement with hold_shorts present
+    kpao_pav = [f["properties"] for f in kpao_z14.get("surface_pavement", []) if f.get("properties", {}).get("airport_id") == "KPAO"]
     kpao_holds = [f for f in kpao_z14.get("hold_shorts", []) if f.get("properties", {}).get("airport_id") == "KPAO"]
-    kpao_sources = {p.get("source") for p in kpao_aprons}
-    if "DTPP" not in kpao_sources or not kpao_sources.issubset({"DTPP", "OSM"}) or not kpao_holds:
+    kpao_sources = {p.get("source") for p in kpao_pav}
+    kpao_kinds = {p.get("kind") for p in kpao_pav}
+    if kpao_sources != {"DTPP"} or kpao_kinds != {"mixed"} or not kpao_holds:
         record(
-            "KPAO DTPP pavement upgrade & hold_shorts present (14/2634/6350)",
-            f"apron_sources={kpao_sources}, holds={len(kpao_holds)}",
+            "KPAO single-source DTPP mixed surface_pavement & hold_shorts present (14/2634/6350)",
+            f"sources={kpao_sources}, kinds={kpao_kinds}, holds={len(kpao_holds)}",
         )
     else:
-        record("KPAO DTPP pavement upgrade & hold_shorts present (14/2634/6350)", None)
+        record("KPAO single-source DTPP mixed surface_pavement & hold_shorts present (14/2634/6350)", None)
 
-    # KHAF: non-APD GA airport preserves tier-3 OSM apron & taxiway fallback
+    # KHAF: non-APD GA airport preserves tier-3 OSM single-source apron & taxiway fallback
     khaf_z14 = parse_tile_layers(decode_cached(diag_path, 14, 2616, 6347))
-    khaf_aprons = [f["properties"] for f in khaf_z14.get("am_aprons", []) if f.get("properties", {}).get("airport_id") == "KHAF"]
-    khaf_twys = [f["properties"] for f in khaf_z14.get("am_taxiways", []) if f.get("properties", {}).get("airport_id") == "KHAF"]
-    if not khaf_aprons or not khaf_twys or any(p.get("source") != "OSM" for p in khaf_aprons + khaf_twys):
+    khaf_pav = [f["properties"] for f in khaf_z14.get("surface_pavement", []) if f.get("properties", {}).get("airport_id") == "KHAF"]
+    khaf_sources = {p.get("source") for p in khaf_pav}
+    khaf_kinds = {p.get("kind") for p in khaf_pav}
+    if khaf_sources != {"OSM"} or not {"apron", "taxiway"}.issubset(khaf_kinds):
         record(
-            "KHAF non-APD tier-3 OSM apron & taxiway fallback (14/2616/6347)",
-            f"aprons={khaf_aprons}, taxiways={khaf_twys}",
+            "KHAF non-APD tier-3 OSM single-source surface_pavement fallback (14/2616/6347)",
+            f"sources={khaf_sources}, kinds={khaf_kinds}",
         )
     else:
-        record("KHAF non-APD tier-3 OSM apron & taxiway fallback (14/2616/6347)", None)
+        record("KHAF non-APD tier-3 OSM single-source surface_pavement fallback (14/2616/6347)", None)
 
     # gates canonical [0.0, 360.0) heading & hold_shorts LineString + facing_deg
     gates_err = None
@@ -720,7 +731,7 @@ def main():
             "layer": "grid_mora_labels",
             "matches": {
                 "cell_id": "N36W119",
-                "mora_ft": "16800",
+                "mora_ft": 16800,
                 "thousands": "16",
                 "hundreds": "8",
                 "is_high": True,

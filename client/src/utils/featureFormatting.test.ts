@@ -199,9 +199,10 @@ test("formatFeatureForInspector formats hotspots, towers, gates, hold_shorts, an
 	);
 
 	const closedApron = formatFeatureForInspector({
-		sourceLayer: "am_aprons",
+		sourceLayer: "surface_pavement",
 		properties: {
 			airport_id: "KABQ",
+			kind: "apron",
 			name: "AIR CARGO",
 			apron_oper: "7",
 			source: "AM",
@@ -216,13 +217,18 @@ test("formatFeatureForInspector formats hotspots, towers, gates, hold_shorts, an
 		"Closed",
 	);
 	assert.equal(closedApron.title, "Apron");
+	assert.equal(
+		closedApron.entries.some((e) => e.key === "kind"),
+		false,
+	);
 });
 
-test("formatFeatureForInspector titles DTPP am_aprons as Paved Surface while preserving AM/OSM Apron title", () => {
+test("formatFeatureForInspector titles surface_pavement from kind (apron, taxiway, mixed)", () => {
 	const dtppSurface = formatFeatureForInspector({
-		sourceLayer: "am_aprons",
+		sourceLayer: "surface_pavement",
 		properties: {
 			airport_id: "KOAK",
+			kind: "mixed",
 			source: "DTPP",
 		},
 	});
@@ -231,16 +237,41 @@ test("formatFeatureForInspector titles DTPP am_aprons as Paved Surface while pre
 		dtppSurface.entries.find((e) => e.key === "source")?.value,
 		"DTPP",
 	);
+	assert.equal(
+		dtppSurface.entries.some((e) => e.key === "kind"),
+		false,
+	);
 
 	const osmApron = formatFeatureForInspector({
-		sourceLayer: "am_aprons",
+		sourceLayer: "surface_pavement",
 		properties: {
 			airport_id: "KHAF",
+			kind: "apron",
 			source: "OSM",
 		},
 	});
 	assert.equal(osmApron.title, "Apron");
 	assert.equal(osmApron.entries.find((e) => e.key === "source")?.value, "OSM");
+
+	const closedTaxiway = formatFeatureForInspector({
+		sourceLayer: "surface_pavement",
+		properties: {
+			airport_id: "KABQ",
+			kind: "taxiway",
+			designator: "A",
+			twy_oper: "7",
+			source: "AM",
+		},
+	});
+	assert.equal(closedTaxiway.title, "Taxiway");
+	assert.deepEqual(
+		closedTaxiway.badges.map((b) => b.label),
+		["Closed"],
+	);
+	assert.equal(
+		closedTaxiway.entries.find((e) => e.key === "twy_oper")?.value,
+		"Closed",
+	);
 });
 
 test("formatFeatureForInspector summarizes runway end1/end2 ILS & displaced thresholds and omits raw endpoint coords/rank", () => {

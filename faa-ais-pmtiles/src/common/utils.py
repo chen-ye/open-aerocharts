@@ -10,6 +10,8 @@ import math
 
 import geopandas as gpd
 
+from src.diagrams import make_geojsonl_feature, write_geojsonl
+
 
 def haversine(lon1, lat1, lon2, lat2):
     R = 3440.065  # Earth radius in NM
@@ -84,6 +86,27 @@ def save_fgb(features, output_path):
         engine="pyogrio",
         layer_options={"SPATIAL_INDEX": "NO"},
     )
+
+
+def fgb_to_geojsonl(fgb_path: str, geojsonl_path: str, decimals: int = 6) -> int:
+    """Convert a FlatGeobuf file to RFC 8142 .geojsonl with native JSON types and rank sorting."""
+    gdf = gpd.read_file(fgb_path)
+    if gdf.empty:
+        return write_geojsonl([], geojsonl_path)
+    if "rank" in gdf.columns:
+        gdf = gdf.sort_values(by="rank", ascending=True, kind="mergesort")
+    cols = [c for c in gdf.columns if c != "geometry"]
+    # Extract column lists once to avoid per-row Series overhead on large layers (e.g. obstacles).
+    col_arrays = [gdf[c].tolist() for c in cols]
+    geoms = gdf.geometry.tolist()
+
+    def _iter_features():
+        for geom, *vals in zip(geoms, *col_arrays):
+            if geom is None or geom.is_empty:
+                continue
+            yield make_geojsonl_feature(geom, dict(zip(cols, vals)), minzoom=None, decimals=decimals)
+
+    return write_geojsonl(_iter_features(), geojsonl_path)
 
 
 def get_cycle_dates() -> list[datetime.date]:

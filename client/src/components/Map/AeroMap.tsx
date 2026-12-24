@@ -190,8 +190,7 @@ function getInspectorLayerPriority(layerId: string | undefined): number {
 		layerId === "hotspots-fill" ||
 		layerId === "runways-fill" ||
 		layerId === "helipads-fill" ||
-		layerId === "am-taxiways-fill" ||
-		layerId === "am-aprons-fill"
+		layerId === "surface-pavement-fill"
 	) {
 		return 1;
 	}
@@ -584,18 +583,10 @@ export const AeroMap: React.FC<AeroMapProps> = ({
 					sourceLayer: "hold_shorts",
 				})
 			: [];
-		const rawAprons = needMarkings
-			? map.querySourceFeatures("src-diagrams", {
-					sourceLayer: "am_aprons",
-				})
-			: [];
-		const rawTaxiways = needMarkings
-			? map.querySourceFeatures("src-diagrams", {
-					sourceLayer: "am_taxiways",
-				})
-			: [];
 		const pavementFeatures = needMarkings
-			? [...rawTaxiways, ...rawAprons]
+			? map.querySourceFeatures("src-diagrams", {
+					sourceLayer: "surface_pavement",
+				})
 			: undefined;
 
 		const nextKey = computeSurfaceMarkingsMemoKey({
@@ -1002,8 +993,7 @@ export const AeroMap: React.FC<AeroMapProps> = ({
 			"obstacles-symbol",
 			...(showDiagrams
 				? [
-						"am-aprons-fill",
-						"am-taxiways-fill",
+						"surface-pavement-fill",
 						"helipads-fill",
 						"runways-fill",
 						"gates-circle",
@@ -2481,10 +2471,10 @@ export const AeroMap: React.FC<AeroMapProps> = ({
 						<>
 							{/* Underlay casing outlines sit beneath opaque fills so shared apron/taxiway seams have zero stroke */}
 							<Layer
-								id="am-aprons-outline"
+								id="surface-pavement-outline"
 								type="line"
 								source="src-diagrams"
-								source-layer="am_aprons"
+								source-layer="surface_pavement"
 								beforeId="anchor-diagrams-stopways"
 								minzoom={11}
 								layout={{ "line-join": "round" }}
@@ -2501,46 +2491,37 @@ export const AeroMap: React.FC<AeroMapProps> = ({
 								}}
 							/>
 							<Layer
-								id="am-taxiways-outline"
-								type="line"
+								id="surface-pavement-fill"
+								type="fill"
 								source="src-diagrams"
-								source-layer="am_taxiways"
+								source-layer="surface_pavement"
 								beforeId="anchor-diagrams-stopways"
 								minzoom={11}
-								layout={{ "line-join": "round" }}
-								paint={{
-									"line-color": isDarkMap ? "#4e5268" : "#9498a6",
-									"line-width": 1.4,
-									"line-opacity": [
-										"step",
-										["zoom"],
+								layout={{
+									"fill-sort-key": [
+										"match",
+										["get", "kind"],
+										"apron",
 										0,
-										13,
-										0.75 * diagramOpacityScale,
+										"mixed",
+										1,
+										"taxiway",
+										2,
+										1,
 									] as unknown as maplibregl.ExpressionSpecification,
 								}}
-							/>
-							<Layer
-								id="am-aprons-fill"
-								type="fill"
-								source="src-diagrams"
-								source-layer="am_aprons"
-								beforeId="anchor-diagrams-stopways"
-								minzoom={11}
 								paint={{
-									"fill-color": isDarkMap ? "#20222c" : "#dadce2",
-									"fill-opacity": diagramOpacityScale,
-								}}
-							/>
-							<Layer
-								id="am-taxiways-fill"
-								type="fill"
-								source="src-diagrams"
-								source-layer="am_taxiways"
-								beforeId="anchor-diagrams-stopways"
-								minzoom={11}
-								paint={{
-									"fill-color": isDarkMap ? "#303242" : "#c4c7d0",
+									"fill-color": [
+										"match",
+										["get", "kind"],
+										"apron",
+										isDarkMap ? "#20222c" : "#dadce2",
+										"taxiway",
+										isDarkMap ? "#303242" : "#c4c7d0",
+										"mixed",
+										isDarkMap ? "#282a37" : "#cfd2da",
+										isDarkMap ? "#282a37" : "#cfd2da",
+									] as unknown as maplibregl.ExpressionSpecification,
 									"fill-opacity": diagramOpacityScale,
 								}}
 							/>

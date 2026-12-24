@@ -1687,7 +1687,7 @@ function isSegmentFullyInsidePavement(
  * - 2 solid lines on the holding/taxiway side (-runwayNormal)
  * - 2 phase-aligned dashed lines on the protected runway side (+runwayNormal)
  *
- * When `pavementFeatures` (`am_taxiways` + `am_aprons` MVT polygons) are supplied, every
+ * When `pavementFeatures` (`surface_pavement` MVT polygons) are supplied, every
  * Pattern A offset line and backing casing polygon is clipped strictly to the union of
  * nearby pavement polygons using exact 1D interval union on `t in [0, 1]`.
  *

@@ -3,6 +3,7 @@
 import json
 import math
 import os
+from collections.abc import Iterable
 from typing import Any
 
 import numpy as np
@@ -27,13 +28,14 @@ def clean_properties(raw: dict[str, Any]) -> dict[str, Any]:
     for key, val in raw.items():
         if val is None:
             continue
-        if isinstance(val, bool):
-            out[key] = val
-        elif isinstance(val, int):
-            out[key] = val
-        elif isinstance(val, float):
-            if math.isfinite(val):
-                out[key] = 0.0 if val == 0.0 else val
+        if isinstance(val, (bool, np.bool_)):
+            out[key] = bool(val)
+        elif isinstance(val, (int, np.integer)):
+            out[key] = int(val)
+        elif isinstance(val, (float, np.floating)):
+            fval = float(val)
+            if math.isfinite(fval):
+                out[key] = 0.0 if fval == 0.0 else fval
         elif isinstance(val, str):
             stripped = val.strip()
             if stripped:
@@ -132,10 +134,10 @@ def geometry_to_rounded_geojson(geom: BaseGeometry, decimals: int = 6) -> dict[s
 def make_geojsonl_feature(
     geom: BaseGeometry | dict[str, Any],
     properties: dict[str, Any],
-    minzoom: int,
+    minzoom: int | None = None,
     decimals: int = 6,
 ) -> dict[str, Any] | None:
-    """Build a strict-typed GeoJSON feature with tippecanoe.minzoom and rounded coordinates."""
+    """Build a strict-typed GeoJSON feature with optional tippecanoe.minzoom and rounded coordinates."""
     if isinstance(geom, BaseGeometry):
         geom_dict = geometry_to_rounded_geojson(geom, decimals=decimals)
     else:
@@ -145,15 +147,17 @@ def make_geojsonl_feature(
         }
     if geom_dict is None:
         return None
-    return {
+    feature: dict[str, Any] = {
         "type": "Feature",
-        "tippecanoe": {"minzoom": int(minzoom)},
         "geometry": geom_dict,
         "properties": clean_properties(properties),
     }
+    if minzoom is not None:
+        feature["tippecanoe"] = {"minzoom": int(minzoom)}
+    return feature
 
 
-def write_geojsonl(features: list[dict[str, Any]], output_path: str) -> int:
+def write_geojsonl(features: Iterable[dict[str, Any] | None], output_path: str) -> int:
     """Write RFC 8142 newline-delimited GeoJSON (.geojsonl) for Tippecanoe -P."""
     os.makedirs(os.path.dirname(output_path) or ".", exist_ok=True)
     count = 0

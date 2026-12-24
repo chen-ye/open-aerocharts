@@ -359,6 +359,8 @@ class TestInsetMaskAndGeoref(unittest.TestCase):
             res = georeference_apd(pdf_p, "KXXX", "2612", ref, osm_pts=[])
 
         self.assertTrue(res["verified"], res["reject_reason"])
+        self.assertEqual(res["verification_method"], "raw")
+        self.assertIsNone(res["width_normalized_iou"])
         self.assertIsNone(res["reject_reason"])
         self.assertGreaterEqual(res["runway_iou"], 0.90)
         self.assertLessEqual(res["median_edge_err_m"], 1.5)
@@ -381,6 +383,8 @@ class TestInsetMaskAndGeoref(unittest.TestCase):
             "median_edge_err_m",
             "graticule_snapped_count",
             "verified",
+            "verification_method",
+            "width_normalized_iou",
             "reject_reason",
             "has_unmasked_inset_warning",
         ):

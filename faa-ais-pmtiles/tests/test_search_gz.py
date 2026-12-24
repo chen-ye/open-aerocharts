@@ -103,6 +103,28 @@ class TestSearchIndexGz(unittest.TestCase):
             with open(json_path, encoding="utf-8") as f:
                 self.assertEqual(json.load(f), index_data)
 
+    def test_excludes_zk_airways_and_keeps_tk_airways(self) -> None:
+        mock_cifp = _make_mock_cifp()
+        mock_cifp.get_airway_points.return_value = [
+            _DummyRecord({"airway_id": "V230", "point_id": "SJC", "seq_no": 10}),
+            _DummyRecord({"airway_id": "V230", "point_id": "TECKY", "seq_no": 20}),
+            _DummyRecord({"airway_id": "ZK214", "point_id": "SJC", "seq_no": 10}),
+            _DummyRecord({"airway_id": "ZK214", "point_id": "TECKY", "seq_no": 20}),
+            _DummyRecord({"airway_id": "TK502", "point_id": "SJC", "seq_no": 10}),
+            _DummyRecord({"airway_id": "TK504", "point_id": "TECKY", "seq_no": 10}),
+        ]
+        with tempfile.TemporaryDirectory() as tmpdir:
+            json_path = os.path.join(tmpdir, "search_index.json")
+            with patch("src.search.build_index.CIFP", return_value=mock_cifp):
+                index_data = build_search_index(
+                    cifp_path="DUMMY",
+                    output_path=json_path,
+                    nasr_facilities_path="",
+                    nasr_vfr_path="",
+                )
+
+            self.assertEqual(set(index_data["airways"].keys()), {"V230", "TK502", "TK504"})
+
 
 if __name__ == "__main__":
     unittest.main()

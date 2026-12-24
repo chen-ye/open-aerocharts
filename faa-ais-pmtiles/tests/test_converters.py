@@ -24,7 +24,9 @@ from src.cifp.convert import (
     build_pmtiles_fgb,
     compute_airport_rank,
     format_mora_parts,
+    is_excluded_airway,
     parse_mora_coord,
+    resolve_airway_route_type,
 )
 from src.common.utils import parse_altitude
 from src.nasr import fetch as nasr_fetch
@@ -1235,6 +1237,83 @@ class TestGridMoraAndCifpVfrWaypoints(unittest.TestCase):
                 self.assertEqual(len(mora_lines), 4)
                 self.assertEqual(len(mora_labels), 1)
                 self.assertEqual(mora_labels.iloc[0]["cell_id"], "N37W123")
+            finally:
+                os.chdir(orig_cwd)
+
+
+class TestAirwayFilteringAndRouteTypes(unittest.TestCase):
+    def test_is_excluded_airway_and_resolve_route_type(self) -> None:
+        self.assertTrue(is_excluded_airway("ZK214"))
+        self.assertTrue(is_excluded_airway(" zk551 "))
+        self.assertFalse(is_excluded_airway("V230"))
+        self.assertFalse(is_excluded_airway("TK502"))
+        self.assertFalse(is_excluded_airway("T261"))
+        self.assertFalse(is_excluded_airway(""))
+        self.assertFalse(is_excluded_airway(None))
+
+        self.assertEqual(resolve_airway_route_type("TK502", "R"), "H")
+        self.assertEqual(resolve_airway_route_type("TK504", "R"), "H")
+        self.assertEqual(resolve_airway_route_type(" tk502 ", None), "H")
+        self.assertEqual(resolve_airway_route_type("T261", "R"), "R")
+        self.assertEqual(resolve_airway_route_type("V230", "O"), "O")
+        self.assertEqual(resolve_airway_route_type("V230", None), "Victor")
+        self.assertEqual(resolve_airway_route_type("J1", None), "Victor")
+        self.assertEqual(resolve_airway_route_type("Q100", None), "GPS")
+        self.assertEqual(resolve_airway_route_type("T261", None), "GPS")
+        self.assertEqual(resolve_airway_route_type("X1", None), "Unknown")
+
+    def test_build_pmtiles_fgb_excludes_zk_and_reclassifies_tk_routes(self) -> None:
+        mock_cifp = MagicMock()
+        mock_cifp.get_airports.return_value = []
+        mock_cifp.get_heliports.return_value = []
+        mock_cifp.get_vhf_navaids.return_value = []
+        mock_cifp.get_ndb_navaids.return_value = []
+        mock_cifp.get_enroute_waypoints.return_value = [
+            _DummyCifpRecord({"waypoint_id": "FIXA", "lat": 39.0, "lon": -77.0, "type": "E  "}),
+            _DummyCifpRecord({"waypoint_id": "FIXB", "lat": 39.2, "lon": -76.8, "type": "E  "}),
+        ]
+        mock_cifp.get_terminal_waypoints.return_value = []
+        mock_cifp.get_procedures.return_value = []
+        mock_cifp.get_airway_points.return_value = [
+            _DummyCifpRecord({"airway_id": "ZK214", "point_id": "FIXA", "seq_no": 100, "route_type": "O", "min_alt_1": None}),
+            _DummyCifpRecord({"airway_id": "ZK214", "point_id": "FIXB", "seq_no": 200, "route_type": "O", "min_alt_1": None}),
+            _DummyCifpRecord({"airway_id": "TK502", "point_id": "FIXA", "seq_no": 100, "route_type": "R", "min_alt_1": 2700}),
+            _DummyCifpRecord({"airway_id": "TK502", "point_id": "FIXB", "seq_no": 200, "route_type": "R", "min_alt_1": 2500}),
+            _DummyCifpRecord({"airway_id": "TK504", "point_id": "FIXA", "seq_no": 100, "route_type": "R", "min_alt_1": 1800}),
+            _DummyCifpRecord({"airway_id": "TK504", "point_id": "FIXB", "seq_no": 200, "route_type": "R", "min_alt_1": 2000}),
+            _DummyCifpRecord({"airway_id": "V230", "point_id": "FIXA", "seq_no": 100, "route_type": "O", "min_alt_1": 5000}),
+            _DummyCifpRecord({"airway_id": "V230", "point_id": "FIXB", "seq_no": 200, "route_type": "O", "min_alt_1": 5000}),
+            _DummyCifpRecord({"airway_id": "T261", "point_id": "FIXA", "seq_no": 100, "route_type": "R", "min_alt_1": 6500}),
+            _DummyCifpRecord({"airway_id": "T261", "point_id": "FIXB", "seq_no": 200, "route_type": "R", "min_alt_1": 6500}),
+        ]
+        mock_cifp.get_runways.return_value = []
+        mock_cifp.get_loc_gss.return_value = []
+        mock_cifp.get_moras.return_value = []
+
+        orig_cwd = os.getcwd()
+        with tempfile.TemporaryDirectory() as tmpdir:
+            try:
+                os.chdir(tmpdir)
+                with (
+                    patch("src.cifp.convert.CIFP", return_value=mock_cifp),
+                    patch("src.cifp.convert.load_nasr_metadata", return_value={}),
+                    patch("src.cifp.convert.load_nasr_facilities", return_value=[]),
+                    patch("src.cifp.convert.load_nasr_vfr_fixes", return_value={}),
+                    patch("src.cifp.convert.load_nasr_navaids", return_value=[]),
+                    patch("src.cifp.convert.load_nasr_fix_charts", return_value={}),
+                    patch("src.cifp.convert.load_nasr_airway_mcas", return_value={}),
+                ):
+                    build_pmtiles_fgb("DUMMY")
+
+                gdf = gpd.read_file("data/airways.fgb", engine="pyogrio")
+                by_airway = {row["airway"]: row for _, row in gdf.iterrows()}
+                self.assertEqual(set(by_airway.keys()), {"TK502", "TK504", "V230", "T261"})
+                self.assertEqual(by_airway["TK502"]["route_type"], "H")
+                self.assertEqual(by_airway["TK502"]["structure"], "Low")
+                self.assertEqual(by_airway["TK504"]["route_type"], "H")
+                self.assertEqual(by_airway["TK504"]["structure"], "Low")
+                self.assertEqual(by_airway["V230"]["route_type"], "O")
+                self.assertEqual(by_airway["T261"]["route_type"], "R")
             finally:
                 os.chdir(orig_cwd)
 

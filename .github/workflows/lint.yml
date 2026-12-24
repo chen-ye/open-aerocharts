@@ -23,12 +23,12 @@ jobs:
       - name: Lint with Ruff
         run: |
           cd faa-ais-pmtiles
-          uv run ruff check src
+          uv run ruff check src tests
 
       - name: Format Check with Ruff
         run: |
           cd faa-ais-pmtiles
-          uv run ruff format --check src
+          uv run ruff format --check src tests
 
   lint-js:
     runs-on: ubuntu-latest

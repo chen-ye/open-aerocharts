@@ -207,7 +207,7 @@ class TestDiagramsSurfaceSynthesis(unittest.TestCase):
                 diagrams_dir=diag_dir,
             )
 
-            for layer in ("runways", "am_taxiways", "am_aprons", "stopways", "windsocks"):
+            for layer in ("runways", "surface_pavement", "stopways", "windsocks"):
                 fts = _read_geojsonl(os.path.join(diag_dir, f"{layer}.geojsonl"))
                 self.assertGreater(len(fts), 0, f"Expected features in {layer}")
                 self._assert_no_empty_or_null_props(fts)
@@ -217,10 +217,11 @@ class TestDiagramsSurfaceSynthesis(unittest.TestCase):
             rwys = _read_geojsonl(os.path.join(diag_dir, "runways.geojsonl"))
             self.assertEqual({ft["properties"]["rwy_oper"] for ft in rwys}, {"1", "4"})
 
-            twys = _read_geojsonl(os.path.join(diag_dir, "am_taxiways.geojsonl"))
+            pav = _read_geojsonl(os.path.join(diag_dir, "surface_pavement.geojsonl"))
+            twys = [ft for ft in pav if ft["properties"]["kind"] == "taxiway"]
+            aprons = [ft for ft in pav if ft["properties"]["kind"] == "apron"]
+            self.assertEqual({ft["properties"]["source"] for ft in pav}, {"AM"})
             self.assertEqual({ft["properties"]["twy_oper"] for ft in twys}, {"2", "5", "7"})
-
-            aprons = _read_geojsonl(os.path.join(diag_dir, "am_aprons.geojsonl"))
             self.assertEqual({ft["properties"]["apron_oper"] for ft in aprons}, {"2", "5", "7"})
 
             ws = _read_geojsonl(os.path.join(diag_dir, "windsocks.geojsonl"))
@@ -418,19 +419,19 @@ class TestDiagramsSurfaceSynthesis(unittest.TestCase):
             osm_lines_raw = _write_fc(
                 os.path.join(tmpdir, "osm_lines.geojson"),
                 [
-                    # KABQ OSM taxiway -> 0 OSM polygons in am_taxiways, 1 centerline in taxiway_centerlines
+                    # KABQ OSM taxiway -> 0 OSM polygons in surface_pavement, 1 centerline in taxiway_centerlines
                     {
                         "type": "Feature",
                         "geometry": _aeqd_geom_to_geojson(LineString([(-400, 51), (400, 51)]), abq_lon, abq_lat),
                         "properties": {"aeroway": "taxiway", "ref": "A"},
                     },
-                    # KPAO OSM taxiway -> buffered polygon in am_taxiways (minzoom 11)
+                    # KPAO OSM taxiway -> buffered polygon in surface_pavement (minzoom 11)
                     {
                         "type": "Feature",
                         "geometry": _aeqd_geom_to_geojson(LineString([(-150, 35), (150, 35)]), pao_lon, pao_lat),
                         "properties": {"aeroway": "taxiway", "ref": "Z", "surface": "asphalt"},
                     },
-                    # 1Q4 OSM taxiway -> buffered polygon in am_taxiways (minzoom 12)
+                    # 1Q4 OSM taxiway -> buffered polygon in surface_pavement (minzoom 12)
                     {
                         "type": "Feature",
                         "geometry": _aeqd_geom_to_geojson(LineString([(-120, 35), (120, 35)]), minor_lon, minor_lat),
@@ -475,7 +476,8 @@ class TestDiagramsSurfaceSynthesis(unittest.TestCase):
                 diagrams_dir=diag_dir,
             )
 
-            aprons = _read_geojsonl(os.path.join(diag_dir, "am_aprons.geojsonl"))
+            pav = _read_geojsonl(os.path.join(diag_dir, "surface_pavement.geojsonl"))
+            aprons = [p for p in pav if p["properties"]["kind"] == "apron"]
             abq_aprons = [a for a in aprons if a["properties"]["airport_id"] == "KABQ"]
             pao_aprons = [a for a in aprons if a["properties"]["airport_id"] == "KPAO"]
             q4_aprons = [a for a in aprons if a["properties"]["airport_id"] == "1Q4"]
@@ -492,13 +494,15 @@ class TestDiagramsSurfaceSynthesis(unittest.TestCase):
             self.assertEqual(q4_aprons[0]["properties"]["source"], "OSM")
             self.assertEqual(q4_aprons[0]["tippecanoe"]["minzoom"], 12)
 
-            twys = _read_geojsonl(os.path.join(diag_dir, "am_taxiways.geojsonl"))
+            twys = [p for p in pav if p["properties"]["kind"] == "taxiway"]
             self.assertEqual([t["properties"]["source"] for t in twys if t["properties"]["airport_id"] == "KABQ"], ["AM"])
             pao_twy = [t for t in twys if t["properties"]["airport_id"] == "KPAO"]
             q4_twy = [t for t in twys if t["properties"]["airport_id"] == "1Q4"]
             self.assertEqual(len(pao_twy), 1)
+            self.assertEqual(pao_twy[0]["properties"]["source"], "OSM")
             self.assertEqual(pao_twy[0]["tippecanoe"]["minzoom"], 11)
             self.assertEqual(len(q4_twy), 1)
+            self.assertEqual(q4_twy[0]["properties"]["source"], "OSM")
             self.assertEqual(q4_twy[0]["tippecanoe"]["minzoom"], 12)
 
             labels = _read_geojsonl(os.path.join(diag_dir, "runway_labels.geojsonl"))
@@ -1380,10 +1384,10 @@ class TestDiagramsSurfaceSynthesis(unittest.TestCase):
             # Bar at x=60 spans both taxiway [-8, 8] and apron [-28, -8] continuously => 36m
             self.assertAlmostEqual(bars_by_x[60].length, 36.0, delta=0.2)
 
-    def test_8_dtpp_precedence_hotspots_hold_clipping_and_disjoint_osm_supplement(self) -> None:
-        """Verify AM > DTPP > OSM pavement, AM_Hotspot > DTPP hotspots, hold_short DTPP clipping, stopway subtraction & zero slivers."""
-        abq_lon, abq_lat = -106.608, 35.039  # AM wins over DTPP and OSM
-        trk_lon, trk_lat = -120.140, 39.320  # DTPP + disjoint >= 400m2 OSM newer ramp + DTPP hotspot
+    def test_8_single_source_pavement_precedence_hotspots_and_hold_clipping(self) -> None:
+        """Verify single-source AM > DTPP > OSM surface_pavement, AM > DTPP hotspots, hold_short clipping & stopway subtraction."""
+        abq_lon, abq_lat = -106.608, 35.039  # AM wins exclusively over DTPP and OSM
+        trk_lon, trk_lat = -120.140, 39.320  # DTPP wins exclusively (no OSM splice) + DTPP hotspot
         haf_lon, haf_lat = -122.501, 37.513  # Tier-3 OSM fallback only (no AM, no DTPP)
 
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -1527,13 +1531,13 @@ class TestDiagramsSurfaceSynthesis(unittest.TestCase):
             osm_lines_raw = _write_fc(
                 os.path.join(tmpdir, "osm_lines.geojson"),
                 [
-                    # KTRK centerline fully covered by DTPP -> suppressed from am_taxiways, kept in taxiway_centerlines
+                    # KTRK centerline -> suppressed from surface_pavement (DTPP single-source), kept in taxiway_centerlines
                     {
                         "type": "Feature",
                         "geometry": _aeqd_geom_to_geojson(LineString([(-180, 0), (180, 0)]), trk_lon, trk_lat),
                         "properties": {"aeroway": "taxiway", "ref": "A", "width": "18"},
                     },
-                    # KHAF centerline -> kept in both am_taxiways and taxiway_centerlines
+                    # KHAF centerline -> kept in both surface_pavement and taxiway_centerlines
                     {
                         "type": "Feature",
                         "geometry": _aeqd_geom_to_geojson(LineString([(-200, 25), (200, 25)]), haf_lon, haf_lat),
@@ -1595,36 +1599,29 @@ class TestDiagramsSurfaceSynthesis(unittest.TestCase):
                 diagrams_dir=diag_dir,
             )
 
-            aprons = _read_geojsonl(os.path.join(diag_dir, "am_aprons.geojsonl"))
-            self._assert_no_empty_or_null_props(aprons)
-            abq_aprons = [a for a in aprons if a["properties"]["airport_id"] == "KABQ"]
-            trk_aprons = [a for a in aprons if a["properties"]["airport_id"] == "KTRK"]
-            haf_aprons = [a for a in aprons if a["properties"]["airport_id"] == "KHAF"]
+            pav = _read_geojsonl(os.path.join(diag_dir, "surface_pavement.geojsonl"))
+            self._assert_no_empty_or_null_props(pav)
+            abq_pav = [a for a in pav if a["properties"]["airport_id"] == "KABQ"]
+            trk_pav = [a for a in pav if a["properties"]["airport_id"] == "KTRK"]
+            haf_pav = [a for a in pav if a["properties"]["airport_id"] == "KHAF"]
 
-            # AM wins exclusively at KABQ
-            self.assertEqual([a["properties"]["source"] for a in abq_aprons], ["AM"])
+            # AM wins exclusively at KABQ (apron + taxiway, zero DTPP/OSM)
+            self.assertEqual({a["properties"]["source"] for a in abq_pav}, {"AM"})
+            self.assertEqual({a["properties"]["kind"] for a in abq_pav}, {"apron", "taxiway"})
 
-            # KTRK has exactly 1 DTPP main surface (runway & OSM stopway subtracted!) + 1 disjoint OSM newer ramp
-            trk_dtpp = [a for a in trk_aprons if a["properties"]["source"] == "DTPP"]
-            trk_osm = [a for a in trk_aprons if a["properties"]["source"] == "OSM"]
-            self.assertEqual(len(trk_dtpp), 1)
-            self.assertEqual(trk_dtpp[0]["tippecanoe"]["minzoom"], 11)
-            trk_dtpp_aeqd = project_to_aeqd(shape(trk_dtpp[0]["geometry"]), trk_lon, trk_lat)
+            # KTRK has strict single-source DTPP mixed surface (runway & OSM stopway subtracted, ZERO OSM splice!)
+            self.assertEqual(len(trk_pav), 1)
+            self.assertEqual(trk_pav[0]["properties"]["source"], "DTPP")
+            self.assertEqual(trk_pav[0]["properties"]["kind"], "mixed")
+            self.assertEqual(trk_pav[0]["tippecanoe"]["minzoom"], 11)
+            trk_dtpp_aeqd = project_to_aeqd(shape(trk_pav[0]["geometry"]), trk_lon, trk_lat)
             self.assertAlmostEqual(trk_dtpp_aeqd.area, 400.0 * 40.0, delta=25.0)
-            self.assertEqual(len(trk_osm), 1)
-            self.assertEqual(trk_osm[0]["properties"]["name"], "New East Ramp")
-            trk_osm_aeqd = project_to_aeqd(shape(trk_osm[0]["geometry"]), trk_lon, trk_lat)
-            self.assertAlmostEqual(trk_osm_aeqd.area, 60.0 * 40.0, delta=25.0)
-            self.assertLess(trk_osm_aeqd.intersection(trk_dtpp_aeqd).area, 2.0)
-            self.assertAlmostEqual(trk_osm_aeqd.distance(trk_dtpp_aeqd), 0.0, delta=0.2)
 
-            # KTRK buffered OSM taxiway suppressed, centerline preserved; KHAF tier-3 OSM intact
-            twys = _read_geojsonl(os.path.join(diag_dir, "am_taxiways.geojsonl"))
-            self.assertEqual([t for t in twys if t["properties"]["airport_id"] == "KTRK"], [])
-            haf_twys = [t for t in twys if t["properties"]["airport_id"] == "KHAF"]
-            self.assertEqual([t["properties"]["source"] for t in haf_twys], ["OSM"])
-            self.assertEqual([a["properties"]["source"] for a in haf_aprons], ["OSM"])
+            # KHAF tier-3 OSM intact with both apron & taxiway kinds
+            self.assertEqual({a["properties"]["source"] for a in haf_pav}, {"OSM"})
+            self.assertEqual({a["properties"]["kind"] for a in haf_pav}, {"apron", "taxiway"})
 
+            # Centerlines preserved on ALL airports including DTPP KTRK
             cls = _read_geojsonl(os.path.join(diag_dir, "taxiway_centerlines.geojsonl"))
             self.assertEqual(len([c for c in cls if c["properties"]["airport_id"] == "KTRK"]), 1)
 
@@ -1754,9 +1751,14 @@ class TestDiagramsSurfaceSynthesis(unittest.TestCase):
                 [
                     {
                         "type": "Feature",
+                        "geometry": _aeqd_geom_to_geojson(LineString([(-180, 0), (180, 0)]), abq_lon, abq_lat),
+                        "properties": {"aeroway": "taxiway", "ref": "A", "width": "18"},
+                    },
+                    {
+                        "type": "Feature",
                         "geometry": _aeqd_geom_to_geojson(LineString([(-180, 0), (180, 0)]), trk_lon, trk_lat),
                         "properties": {"aeroway": "taxiway", "ref": "A", "width": "18"},
-                    }
+                    },
                 ],
             )
             overrides_path = os.path.join(tmpdir, "surface_overrides.json")
@@ -1800,16 +1802,20 @@ class TestDiagramsSurfaceSynthesis(unittest.TestCase):
             self.assertIn("visual QA stale ramp", buf.getvalue())
             self.assertIn("KTRK", buf.getvalue())
 
-            aprons = _read_geojsonl(os.path.join(diag_dir, "am_aprons.geojsonl"))
-            trk_aprons = [a for a in aprons if a["properties"]["airport_id"] == "KTRK"]
-            abq_aprons = [a for a in aprons if a["properties"]["airport_id"] == "KABQ"]
-            self.assertEqual([a["properties"]["source"] for a in trk_aprons], ["OSM"])
+            pav = _read_geojsonl(os.path.join(diag_dir, "surface_pavement.geojsonl"))
+            trk_pav = [a for a in pav if a["properties"]["airport_id"] == "KTRK"]
+            abq_pav = [a for a in pav if a["properties"]["airport_id"] == "KABQ"]
+            trk_aprons = [a for a in trk_pav if a["properties"]["kind"] == "apron"]
+            trk_twys = [a for a in trk_pav if a["properties"]["kind"] == "taxiway"]
+            self.assertEqual({a["properties"]["source"] for a in trk_pav}, {"OSM"})
+            self.assertEqual(len(trk_aprons), 1)
             self.assertEqual(trk_aprons[0]["properties"]["name"], "OSM Fallback Ramp")
-            self.assertEqual([a["properties"]["source"] for a in abq_aprons], ["AM"])
+            self.assertEqual(len(trk_twys), 1)
+            self.assertEqual({a["properties"]["source"] for a in abq_pav}, {"AM"})
+            self.assertEqual({a["properties"]["kind"] for a in abq_pav}, {"apron"})
 
-            twys = _read_geojsonl(os.path.join(diag_dir, "am_taxiways.geojsonl"))
-            trk_twys = [t for t in twys if t["properties"]["airport_id"] == "KTRK"]
-            self.assertEqual([t["properties"]["source"] for t in trk_twys], ["OSM"])
+            cls = _read_geojsonl(os.path.join(diag_dir, "taxiway_centerlines.geojsonl"))
+            self.assertEqual(len([c for c in cls if c["properties"]["airport_id"] == "KABQ"]), 1)
 
             hots = _read_geojsonl(os.path.join(diag_dir, "hotspots.geojsonl"))
             by_apt = {h["properties"]["airport_id"]: h["properties"]["source"] for h in hots}

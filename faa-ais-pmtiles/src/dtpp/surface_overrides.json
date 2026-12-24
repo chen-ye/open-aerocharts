@@ -1,3 +1,60 @@
 {
-  "force_osm_pavement": {}
+  "force_osm_pavement": {
+    "KDEC": {
+      "reason": "joint_rigid_shift (-27, +0 m), frac2=0.525, tx_f2_gain=+0.217, apron_cov_delta=+0.077; OSM has full west Taxiway A and aprons (osm_ap/dtpp=0.49)",
+      "added": "2026-12-23"
+    },
+    "KGKY": {
+      "reason": "joint_rigid_shift (+12, -3 m), frac2=0.712, tx_f2_gain=+0.207, apron_cov_delta=+0.020; OSM has complete parallel taxiways and both aprons (osm_ap/dtpp=0.60)",
+      "added": "2026-12-23"
+    },
+    "KHTH": {
+      "reason": "parallel_taxiway_offset (+3, +27 m), frac2=0.465, tx_f2_gain=+0.225, apron_cov_delta=-0.149; DTPP widens parallel taxiway south while south apron matches OSM",
+      "added": "2026-12-23"
+    },
+    "KJAN": {
+      "reason": "verified_wn + joint_rigid_shift (-24, -21 m), frac2=0.480, tx_f2_gain=+0.221, apron_cov_delta=+0.030; OSM has full parallel taxiways and aprons (osm_ap/dtpp=0.47)",
+      "added": "2026-12-23"
+    },
+    "KJQF": {
+      "reason": "joint_rigid_shift (-15, +0 m), frac2=0.775, tx_f2_gain=+0.154, apron_cov_delta=+0.083; OSM has complete parallel taxiway and west aprons (osm_ap/dtpp=0.47)",
+      "added": "2026-12-23"
+    },
+    "KLEB": {
+      "reason": "parallel_taxiway_offset (-9, +6 m), frac2=0.586, tx_f2_gain=+0.162, apron_cov_delta=+0.020; OSM has complete parallel taxiways and all three west aprons (osm_ap/dtpp=0.54)",
+      "added": "2026-12-23"
+    },
+    "KMCC": {
+      "reason": "joint_rigid_shift (-12, -6 m), frac2=0.571, tx_f2_gain=+0.167, apron_cov_delta=+0.031, out2_m=6960; OSM has active east/south aprons and taxiways (osm_ap/dtpp=0.49)",
+      "added": "2026-12-23"
+    },
+    "KMHR": {
+      "reason": "joint_rigid_shift (+12, +15 m), frac2=0.623, tx_f2_gain=+0.202, apron_cov_delta=+0.034; OSM has complete north/cargo aprons and perimeter taxiway (osm_ap/dtpp=0.70)",
+      "added": "2026-12-23"
+    },
+    "KMHV": {
+      "reason": "missing_in_dtpp (931,878 m² in dtpp_report.md; 945,385 m² vs raw OSM apron union); FAA APD 09353AD omits north/northeast storage ramps while OSM has 9 aprons (1,132,872 m², osm_ap/dtpp=2.30) and 25 taxiway lines",
+      "added": "2026-12-23"
+    },
+    "KMYL": {
+      "reason": "joint_rigid_shift (-3, -12 m), frac2=0.838, tx_f2_gain=+0.163, apron_cov_delta=+0.032; OSM has complete north ramp and parallel taxiway (osm_ap/dtpp=0.50)",
+      "added": "2026-12-23"
+    },
+    "KOTH": {
+      "reason": "parallel_taxiway_offset (+0, -18 m), frac2=0.604, tx_f2_gain=+0.266, apron_cov_delta=-0.024; OSM has complete taxiways and active terminal/GA aprons",
+      "added": "2026-12-23"
+    },
+    "KRNM": {
+      "reason": "verified_wn + joint_rigid_shift (+3, -30 m), frac2=0.338, tx_f2_gain=+0.407, apron_cov_delta=+0.026; DTPP shifts Taxiway A and aprons north; OSM is complete (osm_ap/dtpp=0.49)",
+      "added": "2026-12-23"
+    },
+    "KTHV": {
+      "reason": "parallel_taxiway_offset (-15, +3 m), frac2=0.260, tx_f2_gain=+0.635, apron_cov_delta=-0.001; DTPP compresses west parallel taxiway against runway; OSM has full 1788 m taxiway",
+      "added": "2026-12-23"
+    },
+    "KTVL": {
+      "reason": "joint_rigid_shift (-9, +15 m), frac2=0.224, tx_f2_gain=+0.694, apron_cov_delta=+0.124; DTPP shifts west parallel taxiway and apron east; OSM is complete (osm_ap/dtpp=0.58)",
+      "added": "2026-12-23"
+    }
+  }
 }

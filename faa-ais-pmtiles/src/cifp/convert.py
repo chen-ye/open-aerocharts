@@ -547,6 +547,25 @@ def build_airport_features(
     return airport_features_dict, fixes
 
 
+def is_excluded_airway(airway_id: str | None) -> bool:
+    """Return True for non-public FAA Part 135 HAA ZK* routes."""
+    return bool(airway_id and airway_id.strip().upper().startswith("ZK"))
+
+
+def resolve_airway_route_type(airway_id: str, raw_route_type: str | None) -> str:
+    """Resolve airway route_type, reclassifying TK* helicopter routes as 'H'."""
+    key = (airway_id or "").strip().upper()
+    if key.startswith("TK"):
+        return "H"
+    if raw_route_type:
+        return raw_route_type
+    if key.startswith("V") or key.startswith("J"):
+        return "Victor"
+    if key.startswith("Q") or key.startswith("T"):
+        return "GPS"
+    return "Unknown"
+
+
 def build_pmtiles_fgb(cifp_path):
     print("Fetching NASR airport metadata...", flush=True)
     os.makedirs("data", exist_ok=True)
@@ -895,7 +914,7 @@ def build_pmtiles_fgb(cifp_path):
             continue
         p = ap.primary.to_dict()
         key = p.get("airway_id")
-        if key:
+        if key and not is_excluded_airway(key):
             airway_groups[key].append(p)
 
     airway_features = []
@@ -931,16 +950,7 @@ def build_pmtiles_fgb(cifp_path):
                     except ValueError, TypeError:
                         mea_val = 0
 
-                route_type = p1.get("route_type") or p1.get("airway_type")
-                if not route_type:
-                    if key.startswith("V"):
-                        route_type = "Victor"
-                    elif key.startswith("Q") or key.startswith("T"):
-                        route_type = "GPS"
-                    elif key.startswith("J"):
-                        route_type = "Victor"
-                    else:
-                        route_type = "Unknown"
+                route_type = resolve_airway_route_type(key, p1.get("route_type") or p1.get("airway_type"))
 
                 coords = [
                     (ulon1, ulat1, max(elev1, parse_altitude(min_alt))),

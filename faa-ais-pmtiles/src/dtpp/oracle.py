@@ -572,11 +572,10 @@ def _tower_offset_m(
 
 
 def _infer_pavement_source(
-    aprons_feats: list[dict[str, Any]],
-    taxiways_feats: list[dict[str, Any]],
+    pavement_feats: list[dict[str, Any]],
     georef_entry: dict[str, Any] | None,
 ) -> str:
-    sources = {str((f.get("properties") or {}).get("source", "")).upper() for f in (aprons_feats + taxiways_feats)}
+    sources = {str((f.get("properties") or {}).get("source", "")).upper() for f in pavement_feats}
     for src in ("AM", "DTPP", "OSM"):
         if src in sources:
             return src
@@ -639,8 +638,7 @@ def evaluate_against_oracle(
         name: _load_geojsonl_by_airport(ddir / f"{name}.geojsonl")
         for name in (
             "runways",
-            "am_aprons",
-            "am_taxiways",
+            "surface_pavement",
             "taxiway_centerlines",
             "hold_shorts",
             "gates",
@@ -675,9 +673,8 @@ def evaluate_against_oracle(
     triage_counts: dict[str, int] = {}
 
     for aid in sorted(all_ids):
-        aprons_feats = layers["am_aprons"].get(aid, [])
-        taxiways_feats = layers["am_taxiways"].get(aid, [])
-        pavement_source = _infer_pavement_source(aprons_feats, taxiways_feats, georef_data.get(aid))
+        pavement_feats = layers["surface_pavement"].get(aid, [])
+        pavement_source = _infer_pavement_source(pavement_feats, georef_data.get(aid))
 
         ref = oracle_map.get(aid)
         if ref is None:
@@ -730,7 +727,7 @@ def evaluate_against_oracle(
             )
 
         ours_rwy = _layer_geoms("runways")
-        ours_pav = _layer_geoms("am_aprons") + _layer_geoms("am_taxiways")
+        ours_pav = _layer_geoms("surface_pavement")
         ours_cl = _layer_geoms("taxiway_centerlines")
         ours_hs = _layer_geoms("hold_shorts")
         ours_towers = [g.centroid for g in _layer_geoms("atc_towers")]

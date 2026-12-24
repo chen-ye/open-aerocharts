@@ -14,6 +14,8 @@ from collections import defaultdict
 
 from cifparse import CIFP
 
+from src.cifp.convert import is_excluded_airway
+
 
 def build_search_index(
     cifp_path: str = "FAACIFP18",
@@ -228,7 +230,7 @@ def build_search_index(
         airway_id = p.get("airway_id")
         point_id = (p.get("point_id") or "").strip()
         seq_no = p.get("seq_no") or 0
-        if airway_id and point_id:
+        if airway_id and point_id and not is_excluded_airway(airway_id):
             airway_data[airway_id].append({"id": point_id, "seq": seq_no})
 
     # Sort by sequence

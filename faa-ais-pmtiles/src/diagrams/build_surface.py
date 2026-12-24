@@ -1,5 +1,5 @@
 """
-Synthesize all 13 zoom-gated airport surface diagram layers into RFC 8142 GeoJSONL
+Synthesize all 12 zoom-gated airport surface diagram layers into RFC 8142 GeoJSONL
 (`data/diagrams/*.geojsonl`) for compilation into `output/airport_diagrams.pmtiles`.
 
 Combines authoritative FAA Airport Mapping (`AM_*`), FAA d-TPP Airport Diagrams (`DTPP`),
@@ -157,30 +157,6 @@ def _project_aeqd_to_snapped_wgs84(geom_aeqd: BaseGeometry, lon0: float, lat0: f
     if not final_wgs.is_valid:
         final_wgs = shapely.unary_union(polys, grid_size=1e-6)
     return _extract_polygonal(final_wgs)
-
-
-def _extract_disjoint_osm_supplement(
-    poly_aeqd: BaseGeometry,
-    dtpp_aeqd: BaseGeometry,
-    dtpp_buf_45: BaseGeometry,
-    *,
-    min_area_m2: float = 400.0,
-    min_compactness_m: float = 2.5,
-    flush_pad_m: float = 5.0,
-    min_out_area_m2: float = 20.0,
-) -> list[Polygon]:
-    """Return disjoint newer OSM ramp/taxiway components abutting DTPP pavement with zero slivers."""
-    eroded_diff = poly_aeqd.difference(dtpp_buf_45)
-    surviving = [
-        comp
-        for comp in _extract_polygon_list(eroded_diff)
-        if comp.area >= min_area_m2 and (comp.area / max(comp.length, 1.0)) >= min_compactness_m
-    ]
-    if not surviving:
-        return []
-    kept_union = shapely.unary_union(surviving) if len(surviving) > 1 else surviving[0]
-    flush = poly_aeqd.intersection(kept_union.buffer(flush_pad_m)).difference(dtpp_aeqd)
-    return [p for p in _extract_polygon_list(flush) if p.area >= min_out_area_m2]
 
 
 def _resolve_osm_stopways_for_airport(
@@ -1352,7 +1328,7 @@ def build_all_surface_layers(
     # ------------------------------------------------------------------
     # 1. FAA AM_* Primary Datasets
     # ------------------------------------------------------------------
-    apron_features: list[dict[str, Any]] = []
+    pavement_features: list[dict[str, Any]] = []
     faa_apron_airports: set[str] = set()
     am_apron_groups: dict[tuple[str, str, str, str], list[BaseGeometry]] = defaultdict(list)
     for ft in _load_geojson_features(am_aprons_path):
@@ -1389,6 +1365,7 @@ def build_all_surface_layers(
         props = clean_properties(
             {
                 "airport_id": cid,
+                "kind": "apron",
                 "name": name_val or None,
                 "surface": surf_val or None,
                 "apron_oper": apron_oper or None,
@@ -1398,9 +1375,8 @@ def build_all_surface_layers(
         )
         out_ft = make_geojsonl_feature(poly_wgs, props, minzoom=11, decimals=6)
         if out_ft is not None:
-            apron_features.append(out_ft)
+            pavement_features.append(out_ft)
 
-    taxiway_features: list[dict[str, Any]] = []
     faa_twy_airports: set[str] = set()
     am_twy_groups: dict[tuple[str, str, str, str, str, str], list[BaseGeometry]] = defaultdict(list)
     for ft in _load_geojson_features(am_taxiways_path):
@@ -1439,6 +1415,7 @@ def build_all_surface_layers(
         props = clean_properties(
             {
                 "airport_id": cid,
+                "kind": "taxiway",
                 "faa_id": faa_val or None,
                 "icao_id": icao_val or None,
                 "designator": desig or None,
@@ -1450,7 +1427,10 @@ def build_all_surface_layers(
         )
         out_ft = make_geojsonl_feature(poly_wgs, props, minzoom=11, decimals=6)
         if out_ft is not None:
-            taxiway_features.append(out_ft)
+            pavement_features.append(out_ft)
+
+    # Strict single-source pavement contract: any airport with AM apron or AM taxiway uses AM exclusively.
+    am_pavement_airports: set[str] = faa_apron_airports | faa_twy_airports
 
     stopway_features: list[dict[str, Any]] = []
     for ft in _load_geojson_features(am_stopways_path):
@@ -1715,7 +1695,7 @@ def build_all_surface_layers(
                     for sub in poly.geoms:
                         ctx.terminal_exteriors_aeqd.append(LineString(sub.exterior.coords))
             elif aw == "apron":
-                if cid in faa_apron_airports:
+                if cid in am_pavement_airports:
                     continue
                 if not isinstance(g, (Polygon, MultiPolygon)):
                     continue
@@ -1867,8 +1847,7 @@ def build_all_surface_layers(
 
     force_osm_pavement = _load_dtpp_surface_overrides(dtpp_overrides_path, alias_to_canonical)
     logged_dtpp_overrides: set[str] = set()
-    dtpp_pavement_by_airport: dict[str, BaseGeometry] = {}
-    dtpp_buf_45_by_airport: dict[str, BaseGeometry] = {}
+    dtpp_pavement_airports: set[str] = set()
     dtpp_raw_by_apt: dict[str, list[BaseGeometry]] = defaultdict(list)
     for ft in _load_geojson_features(dtpp_pavement_path):
         geom_dict = ft.get("geometry")
@@ -1879,7 +1858,7 @@ def build_all_surface_layers(
             continue
         raw = ft.get("properties") or {}
         cid = resolve_canonical_airport_id(raw.get("ICAO_ID"), raw.get("FAA_ID"), raw.get("airport_id"), alias_to_canonical)
-        if not cid or cid in faa_apron_airports or cid in faa_twy_airports:
+        if not cid or cid in am_pavement_airports:
             continue
         if cid in force_osm_pavement:
             if cid not in logged_dtpp_overrides:
@@ -1906,29 +1885,30 @@ def build_all_surface_layers(
         clean_dtpp = _filter_min_area_polygonal(dtpp_aeqd, 20.0)
         if clean_dtpp is None:
             continue
-        dtpp_pavement_by_airport[cid] = clean_dtpp
-        ctx.apron_polys_aeqd.append(clean_dtpp)
         poly_wgs = _project_aeqd_to_snapped_wgs84(clean_dtpp, ctx.lon0, ctx.lat0)
         if poly_wgs is None:
             continue
+        dtpp_pavement_airports.add(cid)
+        ctx.apron_polys_aeqd.append(clean_dtpp)
         minzoom = 11 if ctx.rank <= 3 else 12
         dtpp_props = clean_properties(
             {
                 "airport_id": cid,
+                "kind": "mixed",
                 "rank": ctx.rank,
                 "source": "DTPP",
             }
         )
         out_ft = make_geojsonl_feature(poly_wgs, dtpp_props, minzoom=minzoom, decimals=6)
         if out_ft is not None:
-            apron_features.append(out_ft)
+            pavement_features.append(out_ft)
 
-    # 4c. OSM Apron Fallback & Disjoint Newer-Ramp Supplement (zero slivers at DTPP airports)
+    # 4c. OSM Apron Fallback (strict single source: only for airports absent from both AM and DTPP)
     for cid in sorted(osm_aprons_by_apt):
+        if cid in am_pavement_airports or cid in dtpp_pavement_airports:
+            continue
         ctx = contexts[cid]
         minzoom = 11 if ctx.rank <= 3 else 12
-        dtpp_aeqd_opt = dtpp_pavement_by_airport.get(cid)
-        dtpp_buf_45 = dtpp_buf_45_by_airport.setdefault(cid, dtpp_aeqd_opt.buffer(4.5)) if dtpp_aeqd_opt is not None else None
         for g, props in osm_aprons_by_apt[cid]:
             poly_aeqd = _extract_polygonal(project_to_aeqd(g, ctx.lon0, ctx.lat0))
             if poly_aeqd is None:
@@ -1936,27 +1916,23 @@ def build_all_surface_layers(
             simp_aeqd = _extract_polygonal(poly_aeqd.simplify(0.6, preserve_topology=True))
             if simp_aeqd is None:
                 continue
-            if dtpp_aeqd_opt is not None and dtpp_buf_45 is not None:
-                out_polys = _extract_disjoint_osm_supplement(simp_aeqd, dtpp_aeqd_opt, dtpp_buf_45)
-            else:
-                out_polys = [simp_aeqd]
-            for out_poly_aeqd in out_polys:
-                ctx.apron_polys_aeqd.append(out_poly_aeqd)
-                poly_wgs = _project_aeqd_to_snapped_wgs84(out_poly_aeqd, ctx.lon0, ctx.lat0)
-                if poly_wgs is None:
-                    continue
-                ap_props = clean_properties(
-                    {
-                        "airport_id": cid,
-                        "name": props.get("name") or props.get("ref"),
-                        "surface": props.get("surface"),
-                        "rank": ctx.rank,
-                        "source": "OSM",
-                    }
-                )
-                out_ft = make_geojsonl_feature(poly_wgs, ap_props, minzoom=minzoom, decimals=6)
-                if out_ft is not None:
-                    apron_features.append(out_ft)
+            ctx.apron_polys_aeqd.append(simp_aeqd)
+            poly_wgs = _project_aeqd_to_snapped_wgs84(simp_aeqd, ctx.lon0, ctx.lat0)
+            if poly_wgs is None:
+                continue
+            ap_props = clean_properties(
+                {
+                    "airport_id": cid,
+                    "kind": "apron",
+                    "name": props.get("name") or props.get("ref"),
+                    "surface": props.get("surface"),
+                    "rank": ctx.rank,
+                    "source": "OSM",
+                }
+            )
+            out_ft = make_geojsonl_feature(poly_wgs, ap_props, minzoom=minzoom, decimals=6)
+            if out_ft is not None:
+                pavement_features.append(out_ft)
 
     # ------------------------------------------------------------------
     # 5. Per-Airport Geometric Synthesis Loop
@@ -2009,13 +1985,10 @@ def build_all_surface_layers(
                 all_cl_aeqd_for_holds.append((ln_aeqd, ref, w_m))
                 tl_line_pairs.append((ln_wgs, ln_aeqd, props, w_m))
 
-        # 5a. OSM fallback / disjoint-supplement am_taxiways polygons (only for airports NOT in FAA AM_Taxiway)
-        if cid not in faa_twy_airports and (cid in osm_twy_areas_by_apt or twy_line_pairs):
+        # 5a. OSM fallback taxiway polygons (strict single source: only for airports absent from both AM and DTPP)
+        if cid not in am_pavement_airports and cid not in dtpp_pavement_airports and (cid in osm_twy_areas_by_apt or twy_line_pairs):
             by_surface: dict[str, list[BaseGeometry]] = defaultdict(list)
             def_half_w = _default_taxiway_half_width_m(ctx.longest_runway_ft)
-            dtpp_aeqd_opt = dtpp_pavement_by_airport.get(cid)
-            dtpp_buf_60 = dtpp_aeqd_opt.buffer(6.0) if dtpp_aeqd_opt is not None else None
-            dtpp_buf_45 = dtpp_buf_45_by_airport.setdefault(cid, dtpp_aeqd_opt.buffer(4.5)) if dtpp_aeqd_opt is not None else None
 
             for area_wgs, props in osm_twy_areas_by_apt.get(cid, ()):
                 p_aeqd = _extract_polygonal(project_to_aeqd(area_wgs, ctx.lon0, ctx.lat0))
@@ -2024,9 +1997,6 @@ def build_all_surface_layers(
                     by_surface[surf_key].append(p_aeqd)
 
             for _, ln_aeqd, props, w_m in twy_line_pairs:
-                if dtpp_buf_60 is not None and ln_aeqd.length > 0.0:
-                    if ln_aeqd.intersection(dtpp_buf_60).length / ln_aeqd.length >= 0.50:
-                        continue
                 half_w = min(max(w_m, 3.0), 40.0) * 0.5 if w_m is not None else def_half_w
                 buf_poly = ln_aeqd.buffer(half_w, cap_style="round", join_style="round", quad_segs=2)
                 if not buf_poly.is_empty:
@@ -2044,28 +2014,24 @@ def build_all_surface_layers(
                 simp_aeqd = _extract_polygonal(clean_aeqd.simplify(0.75, preserve_topology=True))
                 if simp_aeqd is None:
                     continue
-                if dtpp_aeqd_opt is not None and dtpp_buf_45 is not None:
-                    out_polys = _extract_disjoint_osm_supplement(simp_aeqd, dtpp_aeqd_opt, dtpp_buf_45)
-                else:
-                    out_polys = [simp_aeqd]
-                for out_poly_aeqd in out_polys:
-                    ctx.twy_polys_aeqd.append((out_poly_aeqd, ""))
-                    poly_wgs = _extract_polygonal(project_from_aeqd(out_poly_aeqd, ctx.lon0, ctx.lat0))
-                    if poly_wgs is None:
-                        continue
-                    twy_props = clean_properties(
-                        {
-                            "airport_id": cid,
-                            "faa_id": ctx.faa_id or None,
-                            "icao_id": ctx.icao_id or None,
-                            "surface": surf_key or None,
-                            "rank": ctx.rank,
-                            "source": "OSM",
-                        }
-                    )
-                    out_ft = make_geojsonl_feature(poly_wgs, twy_props, minzoom=minzoom_twy, decimals=6)
-                    if out_ft is not None:
-                        taxiway_features.append(out_ft)
+                ctx.twy_polys_aeqd.append((simp_aeqd, ""))
+                poly_wgs = _extract_polygonal(project_from_aeqd(simp_aeqd, ctx.lon0, ctx.lat0))
+                if poly_wgs is None:
+                    continue
+                twy_props = clean_properties(
+                    {
+                        "airport_id": cid,
+                        "kind": "taxiway",
+                        "faa_id": ctx.faa_id or None,
+                        "icao_id": ctx.icao_id or None,
+                        "surface": surf_key or None,
+                        "rank": ctx.rank,
+                        "source": "OSM",
+                    }
+                )
+                out_ft = make_geojsonl_feature(poly_wgs, twy_props, minzoom=minzoom_twy, decimals=6)
+                if out_ft is not None:
+                    pavement_features.append(out_ft)
 
         # 5b. Gates & Jetbridges
         stand_union_aeqd: BaseGeometry | None = None
@@ -2145,11 +2111,10 @@ def build_all_surface_layers(
             tower_features.extend(_cluster_atc_towers_for_airport(ctx, tower_candidates_by_apt[cid]))
 
     # ------------------------------------------------------------------
-    # 6. Write All 11 Synthesized Surface GeoJSONL Files
+    # 6. Write All 10 Synthesized Surface GeoJSONL Files
     # ------------------------------------------------------------------
     layer_outputs: list[tuple[str, list[dict[str, Any]]]] = [
-        ("am_aprons", apron_features),
-        ("am_taxiways", taxiway_features),
+        ("surface_pavement", pavement_features),
         ("taxiway_centerlines", centerline_features),
         ("stopways", stopway_features),
         ("hold_shorts", hold_short_features),

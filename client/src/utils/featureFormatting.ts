@@ -37,8 +37,7 @@ const LAYER_TITLES: Record<string, string> = {
 	airports: "Airport",
 	runways: "Runway",
 	runway_labels: "Runway End",
-	am_aprons: "Apron",
-	am_taxiways: "Taxiway",
+	surface_pavement: "Paved Surface",
 	taxiway_centerlines: "Taxiway Centerline",
 	stopways: "Stopway",
 	hold_shorts: "Hold Short",
@@ -127,8 +126,7 @@ const FIELD_LABELS: Record<string, string> = {
 const DIAGRAM_LAYERS = new Set([
 	"runways",
 	"runway_labels",
-	"am_aprons",
-	"am_taxiways",
+	"surface_pavement",
 	"taxiway_centerlines",
 	"stopways",
 	"hold_shorts",
@@ -477,8 +475,9 @@ function extractFeatureBadges(
 	}
 
 	if (
-		(sourceLayer === "am_aprons" && String(props.apron_oper ?? "") === "7") ||
-		(sourceLayer === "am_taxiways" && String(props.twy_oper ?? "") === "7")
+		sourceLayer === "surface_pavement" &&
+		(String(props.apron_oper ?? "") === "7" ||
+			String(props.twy_oper ?? "") === "7")
 	) {
 		badges.push({ label: "Closed", tone: "crimson" });
 	}
@@ -531,10 +530,17 @@ export function formatFeatureForInspector(
 ): FormattedFeature {
 	const rawLayer = feature.sourceLayer || feature.layer?.id || "";
 	const props = feature.properties ?? {};
-	const title =
-		rawLayer === "am_aprons" && props.source === "DTPP"
-			? "Paved Surface"
-			: (LAYER_TITLES[rawLayer] ?? (rawLayer || "Feature"));
+	let title = LAYER_TITLES[rawLayer] ?? (rawLayer || "Feature");
+	if (rawLayer === "surface_pavement") {
+		const kind = nonEmptyString(props.kind);
+		if (kind === "apron") {
+			title = "Apron";
+		} else if (kind === "taxiway") {
+			title = "Taxiway";
+		} else {
+			title = "Paved Surface";
+		}
+	}
 	const badges = extractFeatureBadges(rawLayer, props);
 	const isAirportOrDiagram =
 		rawLayer === "airports" || DIAGRAM_LAYERS.has(rawLayer);
@@ -655,6 +661,7 @@ export function formatFeatureForInspector(
 
 		if (
 			(rawLayer === "atc_towers" && key === "tower_type") ||
+			(rawLayer === "surface_pavement" && key === "kind") ||
 			(rawLayer === "gates" && key === "kind") ||
 			(rawLayer === "hold_shorts" && key === "kind") ||
 			(rawLayer === "windsocks" && key === "lit") ||
