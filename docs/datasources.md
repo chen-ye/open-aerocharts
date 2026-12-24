@@ -72,8 +72,8 @@ Download:
 | Digital Obstacle File (DOF)              | `Digital_Obstacle_File`            | ✅ Implemented | `data/obstacles.fgb`, plus `CTRL TWR` height fusion (`atc_towers`) |
 | Military Training Routes (`MTR_Segment`) | `MTRSegment`                       | ✅ Implemented | `data/mtrs.fgb`, `data/mtr_corridors.fgb` (`→ vfr.pmtiles`) |
 | Airport Mapping — Runways                | `AM_Runway`                        | ✅ Implemented | `data/diagrams/runways.geojsonl` (`→ airport_diagrams.pmtiles`) |
-| Airport Mapping — Taxiways               | `AM_Taxiway`                       | ✅ Implemented | `data/diagrams/am_taxiways.geojsonl` (`→ airport_diagrams.pmtiles`) |
-| Airport Mapping — Aprons                 | `AM_Apron`                         | ✅ Implemented | `data/diagrams/am_aprons.geojsonl` (`→ airport_diagrams.pmtiles`) |
+| Airport Mapping — Taxiways               | `AM_Taxiway`                       | ✅ Implemented | `data/diagrams/surface_pavement.geojsonl` (`kind: "taxiway"`, `→ airport_diagrams.pmtiles`) |
+| Airport Mapping — Aprons                 | `AM_Apron`                         | ✅ Implemented | `data/diagrams/surface_pavement.geojsonl` (`kind: "apron"`, `→ airport_diagrams.pmtiles`) |
 | Airport Mapping — Stopways / Blastpads   | `AM_Stopway`                       | ✅ Implemented | `data/diagrams/stopways.geojsonl` (`→ airport_diagrams.pmtiles`) |
 | Airport Mapping — Hot Spots              | `AM_Hotspot`                       | ✅ Implemented | `data/diagrams/hotspots.geojsonl` (`→ airport_diagrams.pmtiles`) |
 | Airport Mapping — Wind Indicators        | `AM_Wind_Indicator`                | ✅ Implemented | `data/diagrams/windsocks.geojsonl` (`→ airport_diagrams.pmtiles`) |
@@ -84,12 +84,12 @@ Download:
 
 ### From FAA d-TPP Airport Diagrams & Chart Supplement (`aeronav.faa.gov`)
 
-Selective extraction from FAA d-TPP PDFs (`src/dtpp/`, using `pypdf`) for airports not yet covered by ADDS `AM_*` (`Cycle 2612` / `AFD 29oct2026`):
+Selective extraction from FAA d-TPP PDFs (`src/dtpp/`, using `pypdf`) for airports not yet covered by ADDS `AM_*` (`Cycle 2612` / `261126` / `AFD 29oct2026`):
 
 | Layer | Source & Processing | Status | Output |
 | :--- | :--- | :--- | :--- |
-| **Hot Spots** | Chart Supplement `all_hotspot.pdf` descriptions + `RGB(0.584, 0.318, 0.004)` amber rings/arcs/callouts extracted via `pypdf` content-stream walker, Fitzgibbon ellipse arc merging, and `16×24` glyph IoU templates | ✅ Implemented | `data/dtpp_hotspots_raw.geojson` (`284` features across `155` airports absent from `AM_Hotspot`) → `hotspots.geojsonl` |
-| **Civil APD Pavement** | Selective `d-TPP_Metafile.xml` civil APDs (`586` downloaded of `923` total; `463` passed alignment to merged NASR/CIFP runways + IAC-9 graticule snapping, `123` rejected to OSM fallback; `0.39 pt` inset-box masking, `RGB(0.812, 0.812, 0.812)` even-odd fill extraction, fail-closed unmasked-inset guard) | ✅ Implemented | `data/dtpp_pavement_raw.geojson` (`454` verified civil airports absent from `AM_Apron`/`AM_Taxiway`) → `am_aprons.geojsonl` (`source: "DTPP"`) |
+| **Hot Spots** | Chart Supplement `all_hotspot.pdf` descriptions + `RGB(0.584, 0.318, 0.004)` amber rings/arcs/callouts extracted via `pypdf` content-stream walker, Fitzgibbon ellipse arc merging, and `16×24` glyph IoU templates | ✅ Implemented | `data/dtpp_hotspots_raw.geojson` (`339` features across `188` airports absent from `AM_Hotspot`) → `hotspots.geojsonl` |
+| **Civil APD Pavement** | Selective `d-TPP_Metafile.xml` civil APDs (`586` downloaded of `923` total; `548` verified alignment to merged NASR/CIFP runways + IAC-9 graticule snapping, incl. `43` width-normalized; `38` rejected to OSM fallback; `0.39 pt` inset-box masking, `RGB(0.812, 0.812, 0.812)` even-odd fill extraction, fail-closed unmasked-inset guard) | ✅ Implemented | `data/dtpp_pavement_raw.geojson` (`544` distinct civil airports absent from `AM_Apron`/`AM_Taxiway`; `530` emitted after `14` manual overrides) → `surface_pavement.geojsonl` (`kind: "mixed"`, `source: "DTPP"`) |
 
 Download: `https://aeronav.faa.gov/d-tpp/{yynn}/xml_data/d-TPP_Metafile.xml`, `https://aeronav.faa.gov/d-tpp/{yynn}/{pdf_name}`, and `https://aeronav.faa.gov/afd/{ddmmmyyyy}/all_hotspot.pdf` (template placeholders `{yynn}` / `{ddmmmyyyy}`; 28-day d-TPP + 56-day Chart Supplement `[0, -28d, +28d, -56d]` fallback, cached under `data/dtpp/`).
 
@@ -105,7 +105,7 @@ See [`dtpp_report.md`](../faa-ais-pmtiles/reports/dtpp_report.md) (auto-generate
 - **Why FAA graticules are not primary:** FAA PDFs are drafted in ellipsoidal WGS84/NAD83 rather than NAD27/spherical coordinates, but full-line `1'` grids show `5–16 m` rigid shifts or `0.3–3.3%` scale differences relative to NASR runways and OSM taxiways (`KOWB`, `KUES`, `KGYH`, `KACT`), and interior `30"` crosshairs can be mis-spaced (`KCSM` `-1.88%`).
 - **Gated graticule snapping:** Ignores short `30"` tick dashes (`max_len_pt < 15.0` and `span_pt < 40.0`). Snapping runs only when `m_init` is weak (`init_iou < 0.90` or `init_err > 1.0 m`, e.g., `KOAK`/`KLRU`) or pre-snap residuals agree within `2.5 m` shift and `0.25%` scale per axis. Length-normalized graticule weight is capped at `<= 0.75` on multi-runway plates, and pass-2 re-snapping is skipped when pass 1 rolls back.
 - **Width-collapse guard:** Multi-runway refinement switches to centerline midlines when PDF fill width differs by `> 5%` from NASR `width_ft`.
-- **Manual override fallback:** `src/dtpp/surface_overrides.json` (`force_osm_pavement`) provides manual per-airport fallback to OSM on stale or incomplete APDs.
+- **Manual override fallback:** `src/dtpp/surface_overrides.json` (`force_osm_pavement`) provides manual per-airport fallback to OSM on stale, shifted, or incomplete APDs (`14` entries: `KDEC`, `KGKY`, `KHTH`, `KJAN`, `KJQF`, `KLEB`, `KMCC`, `KMHR`, `KMHV`, `KMYL`, `KOTH`, `KRNM`, `KTHV`, `KTVL`).
 
 ---
 
@@ -113,8 +113,8 @@ See [`dtpp_report.md`](../faa-ais-pmtiles/reports/dtpp_report.md) (auto-generate
 
 | Layer                        | Source & Processing                                                                                              | Status         | Output                                    |
 | ---------------------------- | ---------------------------------------------------------------------------------------------------------------- | -------------- | ----------------------------------------- |
-| **US Aeroway Polygons**      | QLever OSM Planet SPARQL (`geof:sfIntersects` US relation `148838`: `apron`, `helipad`, `terminal`)              | ✅ Implemented | `am_aprons` (fallback when absent from `AM` and `DTPP`, plus disjoint `>= 400 m²` newer-ramp supplement at `DTPP` airports), `helipads`, terminal facade orientation (`→ airport_diagrams.pmtiles`) |
-| **US Aeroway Lines**         | QLever OSM Planet SPARQL (`taxiway`, `taxilane`)                                                                 | ✅ Implemented | `taxiway_centerlines`, buffered `am_taxiways` (fallback when absent from `AM` and `DTPP`, plus disjoint `>= 400 m²` supplement outside `DTPP`, `→ airport_diagrams.pmtiles`) |
+| **US Aeroway Polygons**      | QLever OSM Planet SPARQL (`geof:sfIntersects` US relation `148838`: `apron`, `helipad`, `terminal`)              | ✅ Implemented | `surface_pavement` (`kind: "apron"`, single-source fallback when absent from both `AM` and `DTPP`), `helipads`, terminal facade orientation (`→ airport_diagrams.pmtiles`) |
+| **US Aeroway Lines**         | QLever OSM Planet SPARQL (`taxiway`, `taxilane`)                                                                 | ✅ Implemented | `taxiway_centerlines`, buffered `surface_pavement` (`kind: "taxiway"`, single-source fallback when absent from both `AM` and `DTPP`, `→ airport_diagrams.pmtiles`) |
 | **US Aeroway Surface Features** | QLever OSM Planet SPARQL (`parking_position`, `gate`, `jet_bridge`, `holding_position`, `windsock`, `stopway`, `tower` / `control_tower`) | ✅ Implemented | `gates`, `jetbridges`, synthesized `hold_shorts`, fallback `stopways` / `windsocks`, fused `atc_towers` (`→ airport_diagrams.pmtiles`) |
 | **Mountain Passes**          | QLever OSM Planet SPARQL (`geof:sfIntersects`, `mountain_pass=yes`, US relation `148838`)                        | ✅ Implemented | `data/mountain_passes.fgb` (`→ vfr.pmtiles`) |
 | **Wind Farms**               | USGS USWTDB (`uswtdbGeoJSON.zip`) clustered in 5 km AEQD + FAA DOF `WINDMILL` `AMSL`/`AGL` enrichment            | ✅ Implemented | `data/wind_farms.fgb` (`→ vfr.pmtiles`)   |
@@ -125,7 +125,7 @@ See [`dtpp_report.md`](../faa-ais-pmtiles/reports/dtpp_report.md) (auto-generate
 `airport_diagrams.pmtiles` fuses authoritative FAA datasets (`AM_*`, `DTPP`, `NASR`, `CIFP`, `DOF`) with OpenStreetMap aeroway geometry fetched via QLever OSM Planet (`© OpenStreetMap contributors`, licensed under the [Open Database License (ODbL)](https://www.openstreetmap.org/copyright)).
 
 - **Attribution**: Any client rendering `airport_diagrams.pmtiles` must include OpenStreetMap attribution (`FAA ADDS/d-TPP/NASR/CIFP/DOF · © OpenStreetMap contributors`).
-- **Provenance Filtering (`source`)**: Every feature in `airport_diagrams.pmtiles` carries an explicit `source` property (`"AM"`, `"DTPP"`, `"CIFP"`, `"NASR"`, `"DOF"`, or `"OSM"`). Surface layers enforce strict **`AM > DTPP > OSM`** precedence (`AM`: `880` aprons / `227` airports, `10,285` taxiways / `229` airports; `DTPP`: `454` unified paved-surface features / `454` civil non-`AM` airports; `OSM`: `8,774` aprons including disjoint `>= 400 m²` newer-ramp supplements abutting `DTPP` pavement with zero slivers at `319` airports, plus `6,335` taxiways at non-`AM` fields). Hot spots enforce **`AM_Hotspot > DTPP`** (`AM`: `163` / `74` airports; `DTPP`: `284` / `155` airports; `0` overlap). Downstream consumers needing strictly federal-only surfaces can filter `source != "OSM"`.
+- **Provenance Filtering (`source`)**: Every feature in `airport_diagrams.pmtiles` carries an explicit `source` property (`"AM"`, `"DTPP"`, `"CIFP"`, `"NASR"`, `"DOF"`, or `"OSM"`). The unified `surface_pavement` layer (`23,653` features; `kind: "taxiway" | "apron" | "mixed"`) enforces a strict single pavement source per airport under **`AM > DTPP > OSM`** precedence (`AM`: `11,165` features / `229` airports — `880` aprons / `227` airports, `10,285` taxiways / `229` airports; `DTPP`: `530` `kind: "mixed"` features / `530` civil non-`AM` airports after `14` `surface_overrides.json` fallbacks; `OSM`: `11,958` features / `4,792` airports — `6,686` aprons / `3,429` airports, `5,272` taxiways / `4,515` airports; `0` mixed-source airports). Hot spots enforce **`AM_Hotspot > DTPP`** (`AM`: `163` / `74` airports; `DTPP`: `339` / `188` airports; `0` overlap). Downstream consumers needing strictly federal-only surfaces can filter `source != "OSM"`.
 
 ---
 
