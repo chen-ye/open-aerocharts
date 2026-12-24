@@ -496,7 +496,6 @@ export const AeronauticalSettings: React.FC<AeronauticalSettingsProps> = ({
 				masterKey === "showArtccMaster" &&
 				value &&
 				!prev.artccFirs &&
-				!prev.ctaAcc &&
 				!prev.specialRules
 			) {
 				return {
@@ -1007,7 +1006,7 @@ export const AeronauticalSettings: React.FC<AeronauticalSettingsProps> = ({
 					</Box>
 					<Separator size="4" />
 
-					{/* Boundaries (ARTCC/FIR/CTA/Special Rules) */}
+					{/* Boundaries (ARTCC/FIR/CTA, Special Rules) */}
 					<Box>
 						<label
 							className="settings-toggle-row"
@@ -1029,24 +1028,11 @@ export const AeronauticalSettings: React.FC<AeronauticalSettingsProps> = ({
 						<Flex direction="column" gap="2">
 							<ToggleRow
 								id="layer-artcc-firs"
-								label="ARTCC / FIRs"
+								label="ARTCC / FIR / CTA"
 								legend={<ArtccSwatch color="var(--airspace-artcc-color)" />}
 								checked={layers.artccFirs}
 								disabled={!layers.showArtccMaster}
 								onChange={(c: boolean) => updateLayer("artccFirs", c)}
-							/>
-							<ToggleRow
-								id="layer-cta-acc"
-								label="CTA / ACC"
-								legend={
-									<LineSwatch
-										color="var(--airspace-cta-color)"
-										dashArray="4 4"
-									/>
-								}
-								checked={layers.ctaAcc}
-								disabled={!layers.showArtccMaster}
-								onChange={(c: boolean) => updateLayer("ctaAcc", c)}
 							/>
 							<ToggleRow
 								id="layer-special-rules"

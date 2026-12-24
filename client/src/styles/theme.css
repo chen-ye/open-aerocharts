@@ -33,8 +33,6 @@
 	--airspace-mode-c-text: var(--crimson-11);
 	--airspace-artcc-color: var(--teal-9);
 	--airspace-artcc-text: var(--teal-11);
-	--airspace-cta-color: var(--amber-9);
-	--airspace-cta-text: var(--amber-11);
 	--airspace-special-rules-color: var(--orange-9);
 	--airspace-special-rules-text: var(--orange-11);
 }

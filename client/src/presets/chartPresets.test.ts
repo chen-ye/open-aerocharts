@@ -139,3 +139,32 @@ test("getActivePresetId detects airportDiagrams, surfaceMarkings, and airportHot
 		null,
 	);
 });
+
+test("boundary presets unify CTA/ACC under artccFirs and detect divergence under showArtccMaster", () => {
+	assert.equal("ctaAcc" in defaultAeronauticalState, false);
+	assert.equal(defaultAeronauticalState.artccFirs, true);
+
+	const ifrLow = getFixedPreset("ifr-low");
+	assert.equal(ifrLow.layers.showArtccMaster, true);
+	assert.equal(ifrLow.layers.artccFirs, true);
+	assert.equal(
+		getActivePresetId({
+			basemap: PROTOMAPS_BLACK_URL,
+			showTerrain: false,
+			layers: { ...ifrLow.layers, artccFirs: false },
+		}),
+		null,
+	);
+
+	const vfrSectional = getFixedPreset("vfr-sectional");
+	assert.equal(vfrSectional.layers.showArtccMaster, true);
+	assert.equal(vfrSectional.layers.artccFirs, false);
+	assert.equal(
+		getActivePresetId({
+			basemap: PROTOMAPS_DARK_URL,
+			showTerrain: true,
+			layers: { ...vfrSectional.layers, artccFirs: true },
+		}),
+		null,
+	);
+});

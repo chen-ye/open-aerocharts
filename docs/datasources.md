@@ -66,7 +66,7 @@ Download:
 | Layer                                    | FeatureServer Service              | Status         | Output                                                      |
 | ---------------------------------------- | ---------------------------------- | -------------- | ----------------------------------------------------------- |
 | Special Use Airspace                     | `Special_Use_Airspace`             | ✅ Implemented | `data/airspaces.fgb` (merged)                               |
-| Boundary Airspace (ARTCC/FIR)            | `Boundary_Airspace`                | ✅ Implemented | `data/boundary_airspace.fgb`                                |
+| Boundary Airspace (ARTCC/FIR/CTA)        | `Boundary_Airspace`                | ✅ Implemented | `data/boundary_airspace.fgb` (`TRSA` routed from `boundary_airspace_raw.geojson` into `airspaces.pmtiles` + `airspaces_3d.bin`) |
 | Mode C Veil                              | `Class_Airspace` (`LOCAL_TYPE='MODE C'`) | ✅ Implemented | `data/airspaces.fgb` (merged)                         |
 | Holding Pattern                          | `HoldingPattern` (internal layer `name`: `Holding_Pattern`; `Holding_Pattern/FeatureServer/0` returns ArcGIS JSON error `400 Invalid URL`) | ✅ Implemented | `data/holding_patterns.fgb` |
 | Digital Obstacle File (DOF)              | `Digital_Obstacle_File`            | ✅ Implemented | `data/obstacles.fgb`, plus `CTRL TWR` height fusion (`atc_towers`) |
@@ -126,6 +126,13 @@ See [`dtpp_report.md`](../faa-ais-pmtiles/reports/dtpp_report.md) (auto-generate
 
 - **Attribution**: Any client rendering `airport_diagrams.pmtiles` must include OpenStreetMap attribution (`FAA ADDS/d-TPP/NASR/CIFP/DOF · © OpenStreetMap contributors`).
 - **Provenance Filtering (`source`)**: Every feature in `airport_diagrams.pmtiles` carries an explicit `source` property (`"AM"`, `"DTPP"`, `"CIFP"`, `"NASR"`, `"DOF"`, or `"OSM"`). Surface layers enforce strict **`AM > DTPP > OSM`** precedence (`AM`: `880` aprons / `227` airports, `10,285` taxiways / `229` airports; `DTPP`: `454` unified paved-surface features / `454` civil non-`AM` airports; `OSM`: `8,774` aprons including disjoint `>= 400 m²` newer-ramp supplements abutting `DTPP` pavement with zero slivers at `319` airports, plus `6,335` taxiways at non-`AM` fields). Hot spots enforce **`AM_Hotspot > DTPP`** (`AM`: `163` / `74` airports; `DTPP`: `284` / `155` airports; `0` overlap). Downstream consumers needing strictly federal-only surfaces can filter `source != "OSM"`.
+
+---
+
+### Terrain DEM & Basemaps
+
+- **3D Terrain & Hillshade**: **[Mapterhorn](https://mapterhorn.com/attribution)** (`https://tiles.mapterhorn.com/{z}/{x}/{y}.webp`), Terrarium-encoded 512 px WebP `raster-dem` tiles served across `z0–z15` (combining USGS 3DEP 10 m + 1 m LiDAR in the US and Copernicus GLO-30 globally). Replaces AWS Open Data Registry Terrarium Tiles; client sets `encoding="terrarium"` explicitly (`maplibre-gl` defaults to `"mapbox"`).
+- **Basemaps**: CartoCDN, MapTiler, and Protomaps vector/raster styles, plus optional Esri World Imagery.
 
 ---
 

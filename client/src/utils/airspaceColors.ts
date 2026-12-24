@@ -1,6 +1,4 @@
 import {
-	amber,
-	amberDark,
 	crimson,
 	crimsonDark,
 	gold,
@@ -94,13 +92,6 @@ export const AIRSPACE_COLORS = {
 		text: {
 			light: teal.teal11,
 			dark: tealDark.teal11,
-		},
-	},
-	CTA: {
-		main: amber.amber9,
-		text: {
-			light: amber.amber11,
-			dark: amberDark.amber11,
 		},
 	},
 	SPECIAL_RULES: {

@@ -43,10 +43,9 @@ export interface AeronauticalLayerState {
 	windFarms: boolean;
 	powerlines: boolean;
 
-	// Boundaries (ARTCC/FIR/CTA/Special Rules)
+	// Boundaries (ARTCC/FIR/CTA, Special Rules)
 	showArtccMaster: boolean;
 	artccFirs: boolean;
-	ctaAcc: boolean;
 	specialRules: boolean;
 
 	// Standalone
@@ -93,7 +92,6 @@ export const defaultAeronauticalState: AeronauticalLayerState = {
 
 	showArtccMaster: false,
 	artccFirs: true,
-	ctaAcc: false,
 	specialRules: false,
 
 	obstacles: false,

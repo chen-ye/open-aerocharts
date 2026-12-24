@@ -65,7 +65,6 @@ const vfrSectionalLayers: AeronauticalLayerState = {
 
 	showArtccMaster: true,
 	artccFirs: false,
-	ctaAcc: false,
 	specialRules: true,
 
 	obstacles: true,
@@ -111,7 +110,6 @@ const ifrLowLayers: AeronauticalLayerState = {
 
 	showArtccMaster: true,
 	artccFirs: true,
-	ctaAcc: true,
 	specialRules: true,
 
 	obstacles: false,
@@ -275,9 +273,7 @@ function layersMatchEffectively(
 	if (a.showArtccMaster !== b.showArtccMaster) return false;
 	if (
 		a.showArtccMaster &&
-		(a.artccFirs !== b.artccFirs ||
-			a.ctaAcc !== b.ctaAcc ||
-			a.specialRules !== b.specialRules)
+		(a.artccFirs !== b.artccFirs || a.specialRules !== b.specialRules)
 	) {
 		return false;
 	}

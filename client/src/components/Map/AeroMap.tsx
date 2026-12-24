@@ -968,7 +968,6 @@ export const AeroMap: React.FC<AeroMapProps> = ({
 		() => [
 			"grid-mora-labels",
 			"boundary-artcc-hit",
-			"boundary-cta-hit",
 			"boundary-special-rules-hit",
 			"boundary-special-rules-fill",
 			"wind-farms-fill",
@@ -1578,11 +1577,6 @@ export const AeroMap: React.FC<AeroMapProps> = ({
 				layout={{ visibility: "none" }}
 			/>
 			<Layer
-				id="anchor-boundary-cta"
-				type="background"
-				layout={{ visibility: "none" }}
-			/>
-			<Layer
 				id="anchor-boundary-special"
 				type="background"
 				layout={{ visibility: "none" }}
@@ -1675,11 +1669,6 @@ export const AeroMap: React.FC<AeroMapProps> = ({
 			/>
 			<Layer
 				id="anchor-labels-boundaries"
-				type="background"
-				layout={{ visibility: "none" }}
-			/>
-			<Layer
-				id="anchor-labels-boundary-cta"
 				type="background"
 				layout={{ visibility: "none" }}
 			/>
@@ -1807,16 +1796,20 @@ export const AeroMap: React.FC<AeroMapProps> = ({
 						type="raster-dem"
 						tiles={["https://tiles.mapterhorn.com/{z}/{x}/{y}.webp"]}
 						tileSize={512}
-						maxzoom={16}
+						minzoom={0}
+						maxzoom={15}
 						encoding="terrarium"
+						attribution='<a href="https://mapterhorn.com/attribution">© Mapterhorn</a>'
 					/>
 					<Source
 						id="terrain-hillshade"
 						type="raster-dem"
 						tiles={["https://tiles.mapterhorn.com/{z}/{x}/{y}.webp"]}
 						tileSize={512}
-						maxzoom={16}
+						minzoom={0}
+						maxzoom={15}
 						encoding="terrarium"
+						attribution='<a href="https://mapterhorn.com/attribution">© Mapterhorn</a>'
 					/>
 				</>
 			)}
@@ -2035,7 +2028,7 @@ export const AeroMap: React.FC<AeroMapProps> = ({
 						</>
 					)}
 
-					{/* Boundaries (ARTCC / FIR, CTA / ACC, Special Rules / ADIZ) */}
+					{/* Boundaries (ARTCC / FIR / CTA, Special Rules / ADIZ) */}
 					{aeronauticalLayers.showArtccMaster && (
 						<>
 							{aeronauticalLayers.artccFirs && (
@@ -2045,24 +2038,29 @@ export const AeroMap: React.FC<AeroMapProps> = ({
 										type="line"
 										source="src-boundary"
 										source-layer="boundary_airspace"
-										beforeId="anchor-boundary-cta"
+										beforeId="anchor-boundary-special"
 										filter={[
 											"all",
 											["!=", ["get", "local_type"], "ARTCC_H"],
-											["!=", ["get", "type"], "TRSA"],
-											["!=", ["get", "type"], "CLASS"],
 											[
 												"any",
 												[
 													"in",
 													["get", "type"],
-													["literal", ["ARTCC", "FIR", "OCA", "UTA"]],
+													[
+														"literal",
+														[
+															"ARTCC",
+															"ACC",
+															"FIR",
+															"OCA",
+															"UTA",
+															"CTA",
+															"CTA-P",
+														],
+													],
 												],
-												[
-													"all",
-													["==", ["get", "type"], "CTA"],
-													["==", ["get", "local_type"], "ARTCC"],
-												],
+												["==", ["get", "local_type"], "CERAP"],
 											],
 										]}
 										paint={{ "line-width": 8, "line-opacity": 0 }}
@@ -2072,15 +2070,14 @@ export const AeroMap: React.FC<AeroMapProps> = ({
 										type="line"
 										source="src-boundary"
 										source-layer="boundary_airspace"
-										beforeId="anchor-boundary-cta"
+										beforeId="anchor-boundary-special"
 										filter={[
 											"all",
 											["!=", ["get", "local_type"], "ARTCC_H"],
-											["!=", ["get", "type"], "TRSA"],
-											["!=", ["get", "type"], "CLASS"],
 											[
 												"any",
-												["==", ["get", "type"], "ARTCC"],
+												["in", ["get", "type"], ["literal", ["ARTCC", "ACC"]]],
+												["==", ["get", "local_type"], "CERAP"],
 												[
 													"all",
 													[
@@ -2106,15 +2103,16 @@ export const AeroMap: React.FC<AeroMapProps> = ({
 										type="line"
 										source="src-boundary"
 										source-layer="boundary_airspace"
-										beforeId="anchor-boundary-cta"
+										beforeId="anchor-boundary-special"
 										filter={[
 											"all",
 											["!=", ["get", "local_type"], "ARTCC_H"],
 											["!=", ["get", "local_type"], "ARTCC"],
+											["!=", ["get", "local_type"], "CERAP"],
 											[
 												"in",
 												["get", "type"],
-												["literal", ["FIR", "OCA", "UTA"]],
+												["literal", ["FIR", "OCA", "UTA", "CTA", "CTA-P"]],
 											],
 										]}
 										paint={{
@@ -2129,103 +2127,36 @@ export const AeroMap: React.FC<AeroMapProps> = ({
 										type="symbol"
 										source="src-boundary"
 										source-layer="boundary_airspace"
-										beforeId="anchor-labels-boundary-cta"
+										beforeId="anchor-labels-boundary-special"
 										minzoom={4}
 										filter={[
 											"all",
 											["!=", ["get", "local_type"], "ARTCC_H"],
-											["!=", ["get", "type"], "TRSA"],
-											["!=", ["get", "type"], "CLASS"],
 											[
 												"any",
 												[
 													"in",
 													["get", "type"],
-													["literal", ["ARTCC", "FIR", "OCA", "UTA"]],
+													[
+														"literal",
+														[
+															"ARTCC",
+															"ACC",
+															"FIR",
+															"OCA",
+															"UTA",
+															"CTA",
+															"CTA-P",
+														],
+													],
 												],
-												[
-													"all",
-													["==", ["get", "type"], "CTA"],
-													["==", ["get", "local_type"], "ARTCC"],
-												],
+												["==", ["get", "local_type"], "CERAP"],
 											],
 										]}
 										layout={boundaryLabelLayout}
 										paint={{
 											"text-color": getAirspaceTextColor(
 												"ARTCC",
-												false,
-												isDarkMap,
-											),
-											"text-halo-color": haloColor,
-											"text-halo-width": 1.5,
-										}}
-									/>
-								</>
-							)}
-							{aeronauticalLayers.ctaAcc && (
-								<>
-									<Layer
-										id="boundary-cta-hit"
-										type="line"
-										source="src-boundary"
-										source-layer="boundary_airspace"
-										beforeId="anchor-boundary-special"
-										filter={[
-											"all",
-											[
-												"in",
-												["get", "type"],
-												["literal", ["CTA", "CTA-P", "ACC"]],
-											],
-											["!=", ["get", "local_type"], "ARTCC"],
-										]}
-										paint={{ "line-width": 8, "line-opacity": 0 }}
-									/>
-									<Layer
-										id="boundary-cta-line"
-										type="line"
-										source="src-boundary"
-										source-layer="boundary_airspace"
-										beforeId="anchor-boundary-special"
-										filter={[
-											"all",
-											[
-												"in",
-												["get", "type"],
-												["literal", ["CTA", "CTA-P", "ACC"]],
-											],
-											["!=", ["get", "local_type"], "ARTCC"],
-										]}
-										paint={{
-											"line-color": isDarkMap
-												? getAirspaceColor("CTA")
-												: getAirspaceTextColor("CTA", false, false),
-											"line-width": 1.2,
-											"line-dasharray": [4, 4],
-											"line-opacity": 0.75,
-										}}
-									/>
-									<Layer
-										id="boundary-cta-label"
-										type="symbol"
-										source="src-boundary"
-										source-layer="boundary_airspace"
-										beforeId="anchor-labels-boundary-special"
-										minzoom={4}
-										filter={[
-											"all",
-											[
-												"in",
-												["get", "type"],
-												["literal", ["CTA", "CTA-P", "ACC"]],
-											],
-											["!=", ["get", "local_type"], "ARTCC"],
-										]}
-										layout={boundaryLabelLayout}
-										paint={{
-											"text-color": getAirspaceTextColor(
-												"CTA",
 												false,
 												isDarkMap,
 											),

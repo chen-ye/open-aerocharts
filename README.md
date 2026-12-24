@@ -22,7 +22,7 @@ The project is split into two packages:
 - [`faa-ais-pmtiles/README.md`](faa-ais-pmtiles/README.md) — Data pipeline architecture, feature schemas, and build/validation commands.
 - [`faa-ais-pmtiles/reports/dtpp_report.md`](faa-ais-pmtiles/reports/dtpp_report.md) — Auto-generated d-TPP APD alignment and extraction report.
 
-The client also renders AWS Open Data Registry Terrarium 3D terrain tiles and basemaps from CartoCDN, MapTiler, and Protomaps.
+The client also renders [Mapterhorn](https://mapterhorn.com/attribution) Terrarium 3D terrain tiles (`tiles.mapterhorn.com`: USGS 3DEP 10 m + 1 m LiDAR, Copernicus GLO-30) and basemaps from CartoCDN, MapTiler, and Protomaps.
 
 ## Getting Started
 

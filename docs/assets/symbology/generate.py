@@ -2743,15 +2743,15 @@ def build_section_6_vfr() -> dict[str, str]:
 def build_section_7_boundaries() -> dict[str, str]:
     svgs: dict[str, str] = {}
 
-    # 1. ARTCC / FIRs
+    # 1. ARTCC / FIR / CTA
     svgs["oac-bnd-artcc.svg"] = card_dark(
         72,
         32,
         "\n".join(
             [
-                # Top: subtle teal square-wave (castellated) ARTCC boundary
+                # Top: subtle teal square-wave (castellated) ARTCC / ACC / CERAP boundary
                 faa_square_wave(7, 65, 9.5, step=7.2, amp=2.4, color=TEAL9, sw=1.25),
-                # Bottom: quiet long-dash teal FIR / OCA / UTA boundary
+                # Bottom: quiet long-dash teal FIR / OCA / UTA / CTA / CTA-P boundary
                 f'    <line x1="7" y1="22.5" x2="65" y2="22.5" stroke="{TEAL9}" stroke-width="1.2" stroke-dasharray="8 4" stroke-opacity="0.72"/>',
             ]
         ),
@@ -2776,13 +2776,7 @@ def build_section_7_boundaries() -> dict[str, str]:
         ),
     )
 
-    # 2. CTA / ACC
-    svgs["oac-bnd-cta.svg"] = card_dark(
-        72,
-        28,
-        f'    <line x1="7" y1="14" x2="65" y2="14" stroke="{AMBER9}" stroke-width="1.8" stroke-dasharray="4 4"/>',
-    )
-
+    # FAA reference swatches for CTA / OCA / Canadian ACC (unified under ARTCC / FIR / CTA)
     svgs["vfr-bnd-cta.svg"] = card_white(
         72,
         28,
