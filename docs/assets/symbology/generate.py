@@ -1942,7 +1942,7 @@ def build_section_6_vfr() -> dict[str, str]:
     svgs["oac-vfr-powerlines.svg"] = card_dark(
         72,
         28,
-        f'    <line x1="7" y1="14" x2="65" y2="14" stroke="{AMBER9}" stroke-width="1.8" stroke-dasharray="5.5 3.8"/>',
+        f'    <line x1="7" y1="14" x2="65" y2="14" stroke="{BROWN9}" stroke-width="1.8" stroke-dasharray="5.5 3.8"/>',
     )
 
     pylons = " ".join(f"M{x} 9.5 V18.5" for x in (16, 30, 44, 58))

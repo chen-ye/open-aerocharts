@@ -2278,7 +2278,7 @@ export const AeroMap: React.FC<AeroMapProps> = ({
 										minzoom={getZoom(6)}
 										filter={getZoomRankFilter({ 0: 1, 6: 2, 7: 3, 9: 6 })}
 										paint={{
-											"line-color": isDarkMap ? amberDark.amber9 : amber.amber9,
+											"line-color": isDarkMap ? brownDark.brown9 : brown.brown9,
 											"line-width": [
 												"interpolate",
 												["linear"],
@@ -2293,7 +2293,7 @@ export const AeroMap: React.FC<AeroMapProps> = ({
 												1.6,
 											] as unknown as maplibregl.ExpressionSpecification,
 											"line-dasharray": [4, 3],
-											"line-opacity": 0.55,
+											"line-opacity": 0.65,
 										}}
 									/>
 								</>

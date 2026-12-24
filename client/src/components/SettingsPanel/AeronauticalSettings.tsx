@@ -906,7 +906,7 @@ export const AeronauticalSettings: React.FC<AeronauticalSettingsProps> = ({
 							<ToggleRow
 								id="layer-powerlines"
 								label="Power Transmission Lines"
-								legend={<LineSwatch color={amber.amber9} dashArray="4 3" />}
+								legend={<LineSwatch color={brown.brown9} dashArray="4 3" />}
 								checked={layers.powerlines}
 								disabled={!layers.showVfrMaster}
 								onChange={(c: boolean) => updateLayer("powerlines", c)}
