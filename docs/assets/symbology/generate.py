@@ -44,6 +44,13 @@ AMBER9 = "#ffc53d"
 AMBER_D11 = "#ffca16"
 ORANGE9 = "#f76b15"
 PLUM9 = "#ab4aba"
+SKY9 = "#7ce2fe"
+SKY11 = "#00749e"
+SKY_D11 = "#75c7f0"
+GOLD9 = "#978365"
+GOLD10 = "#8c7a5e"
+GOLD11 = "#71624b"
+GOLD_D11 = "#cbb99f"
 
 # open-aerocharts dark map-tile chip & airport surface colors (from AeroMap.tsx)
 OAC_BG = "#141821"
@@ -1367,16 +1374,41 @@ def build_section_3_airspace() -> dict[str, str]:
     )
 
     # 4. SUA / MOA
+    sua_defs = "\n".join(
+        [
+            '    <pattern id="pat-sua-prw" width="5" height="5" patternUnits="userSpaceOnUse">',
+            f'      <rect width="5" height="5" fill="{SKY9}" fill-opacity="0.08"/>',
+            f'      <path d="M-1.5 1.5L1.5 -1.5 M-1.5 6.5L6.5 -1.5 M3.5 6.5L6.5 3.5" stroke="{SKY9}" stroke-width="1.05" stroke-opacity="0.65"/>',
+            "    </pattern>",
+            '    <pattern id="pat-sua-moa" width="5" height="5" patternUnits="userSpaceOnUse">',
+            f'      <rect width="5" height="5" fill="{GOLD9}" fill-opacity="0.08"/>',
+            f'      <path d="M-1.5 1.5L1.5 -1.5 M-1.5 6.5L6.5 -1.5 M3.5 6.5L6.5 3.5" stroke="{GOLD9}" stroke-width="1.05" stroke-opacity="0.65"/>',
+            "    </pattern>",
+            '    <pattern id="pat-sua-badge" width="4" height="4" patternUnits="userSpaceOnUse">',
+            '      <path d="M-1 1L1 -1 M-1 5L5 -1 M3 5L5 3" stroke="#000000" stroke-width="1.05" stroke-opacity="0.16"/>',
+            "    </pattern>",
+        ]
+    )
     svgs["oac-airspace-sua.svg"] = card_dark(
         72,
         32,
         "\n".join(
             [
-                f'    <path d="M8 25 V9 H64" fill="none" stroke="{SLATE_D8}" stroke-width="7" stroke-opacity="0.38" transform="translate(3.5, 3.5)"/>',
-                f'    <path d="M8 25 V9 H64" fill="none" stroke="{SLATE8}" stroke-width="1.4" stroke-opacity="0.85"/>',
-                oac_badge(53, 14, "S", SLATE8, fg=SLATE12),
+                # P/R/W (top): sky solid hairline + diagonal pinstriped inner band + R badge
+                '    <rect x="6" y="6" width="44" height="6.5" fill="url(#pat-sua-prw)"/>',
+                f'    <line x1="6" y1="6" x2="50" y2="6" stroke="{SKY9}" stroke-width="1.3"/>',
+                f'    <rect x="54.5" y="3.5" width="11" height="11" rx="2.3" fill="{SKY9}"/>',
+                '    <rect x="54.5" y="3.5" width="11" height="11" rx="2.3" fill="url(#pat-sua-badge)"/>',
+                txt(60, 11.9, "R", SLATE12, size=7.8, weight="700"),
+                # A/MOA (bottom): gold dashed hairline + diagonal pinstriped inner band + M badge
+                '    <rect x="6" y="19.5" width="44" height="6.5" fill="url(#pat-sua-moa)"/>',
+                f'    <line x1="6" y1="19.5" x2="50" y2="19.5" stroke="{GOLD9}" stroke-width="1.3" stroke-dasharray="4 2.5"/>',
+                f'    <rect x="54.5" y="17" width="11" height="11" rx="2.3" fill="{GOLD9}"/>',
+                '    <rect x="54.5" y="17" width="11" height="11" rx="2.3" fill="url(#pat-sua-badge)"/>',
+                txt(60, 25.4, "M", SLATE12, size=7.6, weight="700"),
             ]
         ),
+        defs=sua_defs,
     )
 
     svgs["vfr-airspace-sua.svg"] = card_white(

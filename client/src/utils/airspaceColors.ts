@@ -3,12 +3,16 @@ import {
 	amberDark,
 	crimson,
 	crimsonDark,
+	gold,
+	goldDark,
 	indigo,
 	indigoDark,
 	orange,
 	orangeDark,
 	purple,
 	purpleDark,
+	sky,
+	skyDark,
 	slate,
 	slateDark,
 	teal,
@@ -16,6 +20,11 @@ import {
 	violet,
 	violetDark,
 } from "@radix-ui/colors";
+
+export const SUA_MOA_TYPES = ["A", "MOA"] as const;
+
+export const isSuaMoaType = (type: string): boolean =>
+	type === "A" || type === "MOA" || type === "SUA_MOA";
 
 export const AIRSPACE_COLORS = {
 	B: {
@@ -46,11 +55,31 @@ export const AIRSPACE_COLORS = {
 			dark: crimsonDark.crimson11,
 		},
 	},
-	SUA: {
-		main: slateDark.slate8,
+	SUA_PRW: {
+		main: skyDark.sky9,
+		light: sky.sky11,
+		dark: skyDark.sky9,
 		text: {
-			light: slate.slate11,
-			dark: slateDark.slate11,
+			light: sky.sky11,
+			dark: skyDark.sky11,
+		},
+	},
+	SUA_MOA: {
+		main: goldDark.gold9,
+		light: gold.gold10,
+		dark: goldDark.gold9,
+		text: {
+			light: gold.gold11,
+			dark: goldDark.gold11,
+		},
+	},
+	SUA: {
+		main: skyDark.sky9,
+		light: sky.sky11,
+		dark: skyDark.sky9,
+		text: {
+			light: sky.sky11,
+			dark: skyDark.sky11,
 		},
 	},
 	TRSA: {
@@ -100,10 +129,21 @@ export const AIRSPACE_COLORS = {
 export type AirspaceType = keyof typeof AIRSPACE_COLORS;
 
 /**
- * Gets the primary color for an airspace type
+ * Gets the primary color for an airspace type.
+ * For SUA features, routes A/MOA to Radix gold and P/R/W (plus catch-all, e.g. ICAO D)
+ * to Radix sky, using high-contrast steps for dark vs. light basemaps.
  */
-export const getAirspaceColor = (type: string, isSua = false): string => {
-	if (isSua) return AIRSPACE_COLORS.SUA.main;
+export const getAirspaceColor = (
+	type: string,
+	isSua = false,
+	isDarkMap = true,
+): string => {
+	if (isSua || type === "SUA_PRW" || type === "SUA_MOA") {
+		const suaPalette = isSuaMoaType(type)
+			? AIRSPACE_COLORS.SUA_MOA
+			: AIRSPACE_COLORS.SUA_PRW;
+		return isDarkMap ? suaPalette.dark : suaPalette.light;
+	}
 	const t = type as AirspaceType;
 	return AIRSPACE_COLORS[t]?.main || "#969696";
 };
@@ -117,7 +157,9 @@ export const getAirspaceTextColor = (
 	isDarkMap = true,
 ): string => {
 	const colors = isSua
-		? AIRSPACE_COLORS.SUA
+		? isSuaMoaType(type)
+			? AIRSPACE_COLORS.SUA_MOA
+			: AIRSPACE_COLORS.SUA_PRW
 		: AIRSPACE_COLORS[type as AirspaceType];
 	if (!colors) return isDarkMap ? "#ffffff" : "#000000";
 	return isDarkMap ? colors.text.dark : colors.text.light;

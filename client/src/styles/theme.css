@@ -19,8 +19,12 @@
 	--airspace-d-text: var(--indigo-11);
 	--airspace-e-color: var(--crimson-9);
 	--airspace-e-text: var(--crimson-11);
-	--airspace-sua-color: var(--slate-8);
-	--airspace-sua-text: var(--slate-11);
+	--airspace-sua-prw-color: var(--sky-9);
+	--airspace-sua-prw-text: var(--sky-11);
+	--airspace-sua-moa-color: var(--gold-9);
+	--airspace-sua-moa-text: var(--gold-11);
+	--airspace-sua-color: var(--airspace-sua-prw-color);
+	--airspace-sua-text: var(--airspace-sua-prw-text);
 	--airspace-trsa-color: var(--slate-8);
 	--airspace-trsa-text: var(--slate-11);
 	--airspace-parachute-color: var(--purple-9);

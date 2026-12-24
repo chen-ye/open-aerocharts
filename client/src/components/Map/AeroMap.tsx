@@ -50,6 +50,7 @@ import { addAeroIcons } from "../../utils/aeroIcons.ts";
 import {
 	getAirspaceColor,
 	getAirspaceTextColor,
+	SUA_MOA_TYPES,
 } from "../../utils/airspaceColors.ts";
 import { fetchEsriImageryMetadata } from "../../utils/esriImageryMetadata.ts";
 import {
@@ -87,6 +88,56 @@ const EMPTY_GEOJSON: GeoJsonFeatureCollection<never> = {
 	type: "FeatureCollection",
 	features: [],
 };
+const SUA_MOA_TYPE_LIST: string[] = [...SUA_MOA_TYPES];
+
+function createDiagonalPinstripeImage(
+	color: string,
+	options: {
+		size?: number;
+		strokeWidth?: number;
+		bgAlpha?: number;
+		stripeAlpha?: number;
+	} = {},
+): ImageData | null {
+	const size = options.size ?? 32;
+	const strokeWidth = options.strokeWidth ?? 5.5;
+	const bgAlpha = options.bgAlpha ?? 0.12;
+	const stripeAlpha = options.stripeAlpha ?? 1.0;
+	const canvas = document.createElement("canvas");
+	canvas.width = size;
+	canvas.height = size;
+	const ctx = canvas.getContext("2d");
+	if (!ctx) return null;
+
+	ctx.clearRect(0, 0, size, size);
+
+	if (bgAlpha > 0) {
+		ctx.save();
+		ctx.globalAlpha = bgAlpha;
+		ctx.fillStyle = color;
+		ctx.fillRect(0, 0, size, size);
+		ctx.restore();
+	}
+
+	// Seamless 45-degree diagonal caution pinstripes (x + y = 0, size, 2*size)
+	ctx.save();
+	ctx.globalAlpha = stripeAlpha;
+	ctx.strokeStyle = color;
+	ctx.lineWidth = strokeWidth;
+	ctx.lineCap = "butt";
+	ctx.beginPath();
+	const pad = size * 0.5;
+	ctx.moveTo(-pad, pad);
+	ctx.lineTo(pad, -pad);
+	ctx.moveTo(-pad, size + pad);
+	ctx.lineTo(size + pad, -pad);
+	ctx.moveTo(size - pad, size + pad);
+	ctx.lineTo(size + pad, size - pad);
+	ctx.stroke();
+	ctx.restore();
+
+	return ctx.getImageData(0, 0, size, size);
+}
 function getInspectorLayerPriority(layerId: string | undefined): number {
 	if (!layerId) return 2;
 	if (
@@ -321,6 +372,35 @@ export const AeroMap: React.FC<AeroMapProps> = ({
 		},
 		[],
 	);
+
+	const addSuaPatterns = useCallback((map: Maplibre) => {
+		if (!map.getStyle()) return;
+		const specs = [
+			{
+				id: "pat-sua-prw-dark",
+				color: getAirspaceColor("R", true, true),
+			},
+			{
+				id: "pat-sua-prw-light",
+				color: getAirspaceColor("R", true, false),
+			},
+			{
+				id: "pat-sua-moa-dark",
+				color: getAirspaceColor("MOA", true, true),
+			},
+			{
+				id: "pat-sua-moa-light",
+				color: getAirspaceColor("MOA", true, false),
+			},
+		];
+		for (const spec of specs) {
+			if (map.hasImage(spec.id)) continue;
+			const imageData = createDiagonalPinstripeImage(spec.color);
+			if (imageData) {
+				map.addImage(spec.id, imageData, { pixelRatio: 2 });
+			}
+		}
+	}, []);
 
 	const iconGenRef = React.useRef(0);
 	const injectedThemeRef = React.useRef<boolean | null>(null);
@@ -601,8 +681,9 @@ export const AeroMap: React.FC<AeroMapProps> = ({
 			addAeroIcons(map, svgHaloColor, 0.95, shouldApply);
 			addAirwayBgIcon(map, isDarkMap, shouldApply);
 			addVfrPatterns(map, isDarkMap, shouldApply);
+			addSuaPatterns(map);
 		},
-		[isDarkMap, addAirwayBgIcon, addVfrPatterns],
+		[isDarkMap, addAirwayBgIcon, addVfrPatterns, addSuaPatterns],
 	);
 
 	// eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -681,7 +762,11 @@ export const AeroMap: React.FC<AeroMapProps> = ({
 				!map.hasImage("diag-atc-tower-dark") ||
 				!map.hasImage("airway-bg-blue") ||
 				!map.hasImage("diag-twy-badge") ||
-				!map.hasImage("pat-wind-farm");
+				!map.hasImage("pat-wind-farm") ||
+				!map.hasImage("pat-sua-prw-dark") ||
+				!map.hasImage("pat-sua-prw-light") ||
+				!map.hasImage("pat-sua-moa-dark") ||
+				!map.hasImage("pat-sua-moa-light");
 			const needsEpochInject =
 				missingIcons && lastInjectedEpochRef.current !== styleEpochRef.current;
 			const themeMismatch = injectedThemeRef.current !== isDarkMap;
@@ -809,6 +894,7 @@ export const AeroMap: React.FC<AeroMapProps> = ({
 			"airspaces-class-c-fill",
 			"airspaces-class-d",
 			"airspaces-class-d-fill",
+			"airspaces-sua-moa",
 			"airspaces-sua",
 			"airspaces-sua-fill",
 			"airspaces-trsa",
@@ -3413,8 +3499,9 @@ export const AeroMap: React.FC<AeroMapProps> = ({
 							)}
 							{aeronauticalLayers.suaMoa && (
 								<>
+									{/* Alert / MOA (A, MOA): gold dashed outer hairline + pinstriped inner caution band */}
 									<Layer
-										id="airspaces-sua-hairline"
+										id="airspaces-sua-moa"
 										type="line"
 										source="src-airspaces"
 										source-layer="airspaces"
@@ -3423,12 +3510,55 @@ export const AeroMap: React.FC<AeroMapProps> = ({
 											"all",
 											["!=", ["get", "type"], "E"],
 											["==", ["get", "is_sua"], true],
+											["in", ["get", "type"], ["literal", SUA_MOA_TYPE_LIST]],
 										]}
+										layout={{
+											"line-join": "bevel",
+										}}
 										paint={{
-											"line-color": getAirspaceColor("SUA", true),
-											"line-width": 1,
+											"line-pattern": isDarkMap
+												? "pat-sua-moa-dark"
+												: "pat-sua-moa-light",
+											"line-width": [
+												"interpolate",
+												["linear"],
+												["zoom"],
+												4,
+												6,
+												10,
+												10,
+											] as unknown as maplibregl.ExpressionSpecification,
+											"line-opacity": 0.65,
+											"line-offset": [
+												"interpolate",
+												["linear"],
+												["zoom"],
+												4,
+												3,
+												10,
+												5,
+											] as unknown as maplibregl.ExpressionSpecification,
 										}}
 									/>
+									<Layer
+										id="airspaces-sua-moa-hairline"
+										type="line"
+										source="src-airspaces"
+										source-layer="airspaces"
+										beforeId="anchor-airspace-controlled"
+										filter={[
+											"all",
+											["!=", ["get", "type"], "E"],
+											["==", ["get", "is_sua"], true],
+											["in", ["get", "type"], ["literal", SUA_MOA_TYPE_LIST]],
+										]}
+										paint={{
+											"line-color": getAirspaceColor("MOA", true, isDarkMap),
+											"line-width": 1.1,
+											"line-dasharray": [4, 2.5],
+										}}
+									/>
+									{/* Prohibited / Restricted / Warning (P, R, W + catch-all e.g. ICAO D): sky solid hairline + pinstriped inner band */}
 									<Layer
 										id="airspaces-sua"
 										type="line"
@@ -3439,28 +3569,57 @@ export const AeroMap: React.FC<AeroMapProps> = ({
 											"all",
 											["!=", ["get", "type"], "E"],
 											["==", ["get", "is_sua"], true],
+											[
+												"!",
+												["in", ["get", "type"], ["literal", SUA_MOA_TYPE_LIST]],
+											],
 										]}
+										layout={{
+											"line-join": "bevel",
+										}}
 										paint={{
-											"line-color": getAirspaceColor("SUA", true),
+											"line-pattern": isDarkMap
+												? "pat-sua-prw-dark"
+												: "pat-sua-prw-light",
 											"line-width": [
 												"interpolate",
 												["linear"],
 												["zoom"],
 												4,
-												4,
+												6,
 												10,
-												8,
+												10,
 											] as unknown as maplibregl.ExpressionSpecification,
-											"line-opacity": 0.2,
+											"line-opacity": 0.65,
 											"line-offset": [
 												"interpolate",
 												["linear"],
 												["zoom"],
 												4,
-												2,
+												3,
 												10,
-												4,
+												5,
 											] as unknown as maplibregl.ExpressionSpecification,
+										}}
+									/>
+									<Layer
+										id="airspaces-sua-hairline"
+										type="line"
+										source="src-airspaces"
+										source-layer="airspaces"
+										beforeId="anchor-airspace-controlled"
+										filter={[
+											"all",
+											["!=", ["get", "type"], "E"],
+											["==", ["get", "is_sua"], true],
+											[
+												"!",
+												["in", ["get", "type"], ["literal", SUA_MOA_TYPE_LIST]],
+											],
+										]}
+										paint={{
+											"line-color": getAirspaceColor("R", true, isDarkMap),
+											"line-width": 1.1,
 										}}
 									/>
 									<Layer
@@ -3490,11 +3649,13 @@ export const AeroMap: React.FC<AeroMapProps> = ({
 										]}
 										layout={airspaceLabelLayout}
 										paint={{
-											"text-color": getAirspaceTextColor(
-												"SUA",
-												true,
-												isDarkMap,
-											),
+											"text-color": [
+												"match",
+												["get", "type"],
+												SUA_MOA_TYPE_LIST,
+												getAirspaceTextColor("MOA", true, isDarkMap),
+												getAirspaceTextColor("R", true, isDarkMap),
+											] as unknown as maplibregl.ExpressionSpecification,
 											"text-halo-color": haloColor,
 											"text-halo-width": 1.5,
 										}}

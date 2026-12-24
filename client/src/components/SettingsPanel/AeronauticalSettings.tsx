@@ -37,10 +37,12 @@ const LegendBadge = ({
 	label,
 	color,
 	textColor = gray.gray1,
+	striped = false,
 }: {
 	label: string;
 	color: string;
 	textColor?: string;
+	striped?: boolean;
 }) => (
 	<Flex
 		width="1em"
@@ -49,6 +51,9 @@ const LegendBadge = ({
 		justify="center"
 		style={{
 			backgroundColor: color,
+			backgroundImage: striped
+				? "repeating-linear-gradient(-45deg, transparent 0px, transparent 2px, rgba(0, 0, 0, 0.16) 2px, rgba(0, 0, 0, 0.16) 3.5px)"
+				: undefined,
 			borderRadius: "var(--radius-1)",
 			flexShrink: 0,
 		}}
@@ -643,11 +648,20 @@ export const AeronauticalSettings: React.FC<AeronauticalSettingsProps> = ({
 								id="layer-sua-moa"
 								label="SUA / MOA"
 								legend={
-									<LegendBadge
-										label="S"
-										color="var(--airspace-sua-color)"
-										textColor={grayDark.gray1}
-									/>
+									<Flex gap="1">
+										<LegendBadge
+											label="R"
+											color="var(--airspace-sua-prw-color)"
+											textColor={grayDark.gray1}
+											striped={true}
+										/>
+										<LegendBadge
+											label="M"
+											color="var(--airspace-sua-moa-color)"
+											textColor={grayDark.gray1}
+											striped={true}
+										/>
+									</Flex>
 								}
 								checked={layers.suaMoa}
 								disabled={!layers.showAirspaceMaster}
