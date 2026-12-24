@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="72" height="28" viewBox="0 0 72 28" fill="none">
+  <defs>
+    <clipPath id="clip-card"><rect x="1" y="1" width="70" height="26" rx="3.5"/></clipPath>
+  </defs>
+  <rect x="0.5" y="0.5" width="71" height="27" rx="4" fill="#ffffff"/>
+  <g clip-path="url(#clip-card)">
+    <rect x="6" y="7" width="30" height="14" fill="#1a1d21"/>
+    <rect x="36" y="7" width="30" height="14" fill="#e6e6e6" stroke="#1a1d21" stroke-width="0.9"/>
+    <path d="M39 8.5 L44.5 14 L39 19.5 M46 8.5 L51.5 14 L46 19.5 M53 8.5 L58.5 14 L53 19.5 M60 8.5 L65.5 14 L60 19.5" fill="none" stroke="#1a1d21" stroke-width="1.35" stroke-linejoin="miter"/>
+  </g>
+  <rect x="0.5" y="0.5" width="71" height="27" rx="4" fill="none" stroke="#cbd5e1" stroke-width="1"/>
+</svg>

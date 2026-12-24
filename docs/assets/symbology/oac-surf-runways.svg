@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="72" height="28" viewBox="0 0 72 28" fill="none">
+  <defs>
+    <clipPath id="clip-card"><rect x="1" y="1" width="70" height="26" rx="3.5"/></clipPath>
+  </defs>
+  <rect x="0.5" y="0.5" width="71" height="27" rx="4" fill="#141821"/>
+  <g clip-path="url(#clip-card)">
+    <rect x="6" y="7" width="60" height="14" fill="#505161" stroke="#888b9e" stroke-width="1"/>
+    <path d="M9 9.5H15 M9 12.2H15 M9 15.8H15 M9 18.5H15" stroke="#f8fafc" stroke-width="1.15"/>
+    <text x="30" y="17.2" fill="#f8fafc" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="8.6" font-weight="700" text-anchor="middle">28R</text>
+    <line x1="45" y1="14" x2="62" y2="14" stroke="#f8fafc" stroke-width="1.2" stroke-dasharray="5 3"/>
+  </g>
+  <rect x="0.5" y="0.5" width="71" height="27" rx="4" fill="none" stroke="#303848" stroke-width="1"/>
+</svg>

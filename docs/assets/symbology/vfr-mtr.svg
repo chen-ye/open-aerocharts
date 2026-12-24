@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="72" height="28" viewBox="0 0 72 28" fill="none">
+  <defs>
+    <clipPath id="clip-card"><rect x="1" y="1" width="70" height="26" rx="3.5"/></clipPath>
+  </defs>
+  <rect x="0.5" y="0.5" width="71" height="27" rx="4" fill="#ffffff"/>
+  <g clip-path="url(#clip-card)">
+    <line x1="6" y1="17" x2="66" y2="17" stroke="#a6abb2" stroke-width="3.4"/>
+    <polygon points="62,17 55,14.2 55,19.8" fill="#1a1d21"/>
+    <text x="32" y="12.2" fill="#1a1d21" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="7.6" font-weight="700" text-anchor="middle">VR1251</text>
+  </g>
+  <rect x="0.5" y="0.5" width="71" height="27" rx="4" fill="none" stroke="#cbd5e1" stroke-width="1"/>
+</svg>

@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="32" viewBox="0 0 64 32" fill="none">
+  <defs>
+    <clipPath id="clip-card"><rect x="1" y="1" width="62" height="30" rx="3.5"/></clipPath>
+  </defs>
+  <rect x="0.5" y="0.5" width="63" height="31" rx="4" fill="#ffffff"/>
+  <g clip-path="url(#clip-card)">
+    <polygon points="25.00,16.50 21.50,22.56 14.50,22.56 11.00,16.50 14.50,10.44 21.50,10.44" fill="none" stroke="#1a1d21" stroke-width="1.4" stroke-linejoin="miter"/>
+    <circle cx="18" cy="16.5" r="1.5" fill="#1a1d21"/>
+    <polygon points="11.07,16.38 14.43,10.56 12.01,9.16 8.65,14.98" fill="#1a1d21" stroke="#1a1d21" stroke-width="0.6"/>
+    <polygon points="21.57,10.56 24.93,16.38 27.35,14.98 23.99,9.16" fill="#1a1d21" stroke="#1a1d21" stroke-width="0.6"/>
+    <polygon points="21.36,22.56 14.64,22.56 14.64,25.36 21.36,25.36" fill="#1a1d21" stroke="#1a1d21" stroke-width="0.6"/>
+    <polygon points="53.00,16.50 49.50,22.56 42.50,22.56 39.00,16.50 42.50,10.44 49.50,10.44" fill="#1a1d21" stroke="#1a1d21" stroke-width="1.4" stroke-linejoin="miter"/>
+    <polygon points="39.07,16.38 42.43,10.56 40.01,9.16 36.65,14.98" fill="#1a1d21" stroke="#1a1d21" stroke-width="0.6"/>
+    <polygon points="49.57,10.56 52.93,16.38 55.35,14.98 51.99,9.16" fill="#1a1d21" stroke="#1a1d21" stroke-width="0.6"/>
+    <polygon points="49.36,22.56 42.64,22.56 42.64,25.36 49.36,25.36" fill="#1a1d21" stroke="#1a1d21" stroke-width="0.6"/>
+  </g>
+  <rect x="0.5" y="0.5" width="63" height="31" rx="4" fill="none" stroke="#cbd5e1" stroke-width="1"/>
+</svg>

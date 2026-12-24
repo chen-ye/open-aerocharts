@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="76" height="32" viewBox="0 0 76 32" fill="none">
+  <defs>
+    <clipPath id="clip-card"><rect x="1" y="1" width="74" height="30" rx="3.5"/></clipPath>
+  </defs>
+  <rect x="0.5" y="0.5" width="75" height="31" rx="4" fill="#ffffff"/>
+  <g clip-path="url(#clip-card)">
+    <line x1="6" y1="9" x2="70" y2="9" stroke="#005fa3" stroke-width="1.5"/>
+    <rect x="24" y="3.5" width="28" height="11" fill="#ffffff" stroke="#005fa3" stroke-width="1.15"/>
+    <text x="38" y="11.7" fill="#005fa3" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="7.6" font-weight="700" text-anchor="middle">T257</text>
+    <line x1="6" y1="23" x2="70" y2="23" stroke="#1a1d21" stroke-width="1.5"/>
+    <rect x="26" y="17.5" width="24" height="11" fill="#ffffff" stroke="#1a1d21" stroke-width="1.15"/>
+    <text x="38" y="25.7" fill="#1a1d21" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="7.6" font-weight="700" text-anchor="middle">V25</text>
+  </g>
+  <rect x="0.5" y="0.5" width="75" height="31" rx="4" fill="none" stroke="#cbd5e1" stroke-width="1"/>
+</svg>

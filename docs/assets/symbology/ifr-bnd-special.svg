@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="72" height="32" viewBox="0 0 72 32" fill="none">
+  <defs>
+    <clipPath id="clip-card"><rect x="1" y="1" width="70" height="30" rx="3.5"/></clipPath>
+  </defs>
+  <rect x="0.5" y="0.5" width="71" height="31" rx="4" fill="#ffffff"/>
+  <g clip-path="url(#clip-card)">
+    <line x1="7" y1="8" x2="65" y2="8" stroke="#005fa3" stroke-width="1.4"/>
+    <rect x="9.0" y="8.6" width="3.8" height="3.2" fill="#005fa3"/>
+    <rect x="16.4" y="8.6" width="3.8" height="3.2" fill="#005fa3"/>
+    <rect x="23.8" y="8.6" width="3.8" height="3.2" fill="#005fa3"/>
+    <rect x="31.2" y="8.6" width="3.8" height="3.2" fill="#005fa3"/>
+    <rect x="38.6" y="8.6" width="3.8" height="3.2" fill="#005fa3"/>
+    <rect x="46.0" y="8.6" width="3.8" height="3.2" fill="#005fa3"/>
+    <rect x="53.4" y="8.6" width="3.8" height="3.2" fill="#005fa3"/>
+    <rect x="60.8" y="8.6" width="3.8" height="3.2" fill="#005fa3"/>
+    <line x1="7" y1="19.5" x2="65" y2="19.5" stroke="#005fa3" stroke-width="1.4"/>
+    <circle cx="9.0" cy="22.2" r="0.9" fill="#005fa3"/>
+    <circle cx="12.6" cy="22.2" r="0.9" fill="#005fa3"/>
+    <circle cx="16.2" cy="22.2" r="0.9" fill="#005fa3"/>
+    <circle cx="19.8" cy="22.2" r="0.9" fill="#005fa3"/>
+    <circle cx="23.4" cy="22.2" r="0.9" fill="#005fa3"/>
+    <circle cx="27.0" cy="22.2" r="0.9" fill="#005fa3"/>
+    <circle cx="30.6" cy="22.2" r="0.9" fill="#005fa3"/>
+    <circle cx="34.2" cy="22.2" r="0.9" fill="#005fa3"/>
+    <circle cx="37.8" cy="22.2" r="0.9" fill="#005fa3"/>
+    <circle cx="41.4" cy="22.2" r="0.9" fill="#005fa3"/>
+    <circle cx="45.0" cy="22.2" r="0.9" fill="#005fa3"/>
+    <circle cx="48.6" cy="22.2" r="0.9" fill="#005fa3"/>
+    <circle cx="52.2" cy="22.2" r="0.9" fill="#005fa3"/>
+    <circle cx="55.8" cy="22.2" r="0.9" fill="#005fa3"/>
+    <circle cx="59.4" cy="22.2" r="0.9" fill="#005fa3"/>
+    <circle cx="63.0" cy="22.2" r="0.9" fill="#005fa3"/>
+    <circle cx="10.8" cy="24.4" r="0.9" fill="#005fa3"/>
+    <circle cx="14.4" cy="24.4" r="0.9" fill="#005fa3"/>
+    <circle cx="18.0" cy="24.4" r="0.9" fill="#005fa3"/>
+    <circle cx="21.6" cy="24.4" r="0.9" fill="#005fa3"/>
+    <circle cx="25.2" cy="24.4" r="0.9" fill="#005fa3"/>
+    <circle cx="28.8" cy="24.4" r="0.9" fill="#005fa3"/>
+    <circle cx="32.4" cy="24.4" r="0.9" fill="#005fa3"/>
+    <circle cx="36.0" cy="24.4" r="0.9" fill="#005fa3"/>
+    <circle cx="39.6" cy="24.4" r="0.9" fill="#005fa3"/>
+    <circle cx="43.2" cy="24.4" r="0.9" fill="#005fa3"/>
+    <circle cx="46.8" cy="24.4" r="0.9" fill="#005fa3"/>
+    <circle cx="50.4" cy="24.4" r="0.9" fill="#005fa3"/>
+    <circle cx="54.0" cy="24.4" r="0.9" fill="#005fa3"/>
+    <circle cx="57.6" cy="24.4" r="0.9" fill="#005fa3"/>
+    <circle cx="61.2" cy="24.4" r="0.9" fill="#005fa3"/>
+  </g>
+  <rect x="0.5" y="0.5" width="71" height="31" rx="4" fill="none" stroke="#cbd5e1" stroke-width="1"/>
+</svg>

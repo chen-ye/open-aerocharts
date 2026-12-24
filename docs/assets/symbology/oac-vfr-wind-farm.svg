@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="72" height="30" viewBox="0 0 72 30" fill="none">
+  <defs>
+    <clipPath id="clip-card"><rect x="1" y="1" width="70" height="28" rx="3.5"/></clipPath>
+    <pattern id="pat-oac-wf" width="8" height="8" patternUnits="userSpaceOnUse"><path d="M-1 1L1 -1M-1 9L9 -1M7 9L9 7" stroke="#8e4ec6" stroke-width="0.9" stroke-opacity="0.55"/><circle cx="2" cy="2" r="0.9" fill="#8e4ec6" fill-opacity="0.85"/><circle cx="6" cy="6" r="0.9" fill="#8e4ec6" fill-opacity="0.85"/></pattern>
+  </defs>
+  <rect x="0.5" y="0.5" width="71" height="29" rx="4" fill="#141821"/>
+  <g clip-path="url(#clip-card)">
+    <polygon points="6,23.5 10,6 39,5 42,24" fill="url(#pat-oac-wf)" stroke="#8e4ec6" stroke-width="1.4"/>
+    <g transform="translate(44.50, 4.00) scale(0.6875)">
+      <path fill="#ab4aba" d="M17,28V15.8159a3.0059,3.0059,0,0,0,1.47-1.1186L27.063,17l.5176-1.9321-8.6045-2.3052a2.985,2.985,0,0,0-2.63-2.7275L14.1938,2l-1.9316.5186,2.1318,7.956a2.9588,2.9588,0,0,0-1.093,3.8115L7,20.5859,8.415,22l6.3-6.3A2.8938,2.8938,0,0,0,15,15.8154V28H2v2H30V28Zm0-15a1,1,0,1,1-1-1A1.0008,1.0008,0,0,1,17,13Z"/>
+    </g>
+  </g>
+  <rect x="0.5" y="0.5" width="71" height="29" rx="4" fill="none" stroke="#303848" stroke-width="1"/>
+</svg>

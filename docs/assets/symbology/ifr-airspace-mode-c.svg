@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="72" height="32" viewBox="0 0 72 32" fill="none">
+  <defs>
+    <clipPath id="clip-card"><rect x="1" y="1" width="70" height="30" rx="3.5"/></clipPath>
+  </defs>
+  <rect x="0.5" y="0.5" width="71" height="31" rx="4" fill="#ffffff"/>
+  <g clip-path="url(#clip-card)">
+    <path d="M6 17.5 A48 26 0 0 1 66 17.5" fill="none" stroke="#005fa3" stroke-width="1.45"/>
+    <text x="36" y="25.5" fill="#005fa3" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="7.4" font-weight="700" text-anchor="middle">MODE C</text>
+  </g>
+  <rect x="0.5" y="0.5" width="71" height="31" rx="4" fill="none" stroke="#cbd5e1" stroke-width="1"/>
+</svg>

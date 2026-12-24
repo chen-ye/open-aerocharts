@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="72" height="32" viewBox="0 0 72 32" fill="none">
+  <defs>
+    <clipPath id="clip-card"><rect x="1" y="1" width="70" height="30" rx="3.5"/></clipPath>
+  </defs>
+  <rect x="0.5" y="0.5" width="71" height="31" rx="4" fill="#ffffff"/>
+  <g clip-path="url(#clip-card)">
+    <line x1="7" y1="8" x2="65" y2="8" stroke="#005fa3" stroke-width="1.45"/>
+    <line x1="9.00" y1="8" x2="6.40" y2="13.00" stroke="#005fa3" stroke-width="1.1"/>
+    <line x1="13.20" y1="8" x2="10.60" y2="13.00" stroke="#005fa3" stroke-width="1.1"/>
+    <line x1="17.40" y1="8" x2="14.80" y2="13.00" stroke="#005fa3" stroke-width="1.1"/>
+    <line x1="21.60" y1="8" x2="19.00" y2="13.00" stroke="#005fa3" stroke-width="1.1"/>
+    <line x1="25.80" y1="8" x2="23.20" y2="13.00" stroke="#005fa3" stroke-width="1.1"/>
+    <line x1="30.00" y1="8" x2="27.40" y2="13.00" stroke="#005fa3" stroke-width="1.1"/>
+    <line x1="34.20" y1="8" x2="31.60" y2="13.00" stroke="#005fa3" stroke-width="1.1"/>
+    <line x1="38.40" y1="8" x2="35.80" y2="13.00" stroke="#005fa3" stroke-width="1.1"/>
+    <line x1="42.60" y1="8" x2="40.00" y2="13.00" stroke="#005fa3" stroke-width="1.1"/>
+    <line x1="46.80" y1="8" x2="44.20" y2="13.00" stroke="#005fa3" stroke-width="1.1"/>
+    <line x1="51.00" y1="8" x2="48.40" y2="13.00" stroke="#005fa3" stroke-width="1.1"/>
+    <line x1="55.20" y1="8" x2="52.60" y2="13.00" stroke="#005fa3" stroke-width="1.1"/>
+    <line x1="59.40" y1="8" x2="56.80" y2="13.00" stroke="#005fa3" stroke-width="1.1"/>
+    <line x1="7" y1="20" x2="65" y2="20" stroke="#a31f6d" stroke-width="1.45"/>
+    <line x1="9.00" y1="20" x2="6.40" y2="25.00" stroke="#a31f6d" stroke-width="1.1"/>
+    <line x1="13.20" y1="20" x2="10.60" y2="25.00" stroke="#a31f6d" stroke-width="1.1"/>
+    <line x1="17.40" y1="20" x2="14.80" y2="25.00" stroke="#a31f6d" stroke-width="1.1"/>
+    <line x1="21.60" y1="20" x2="19.00" y2="25.00" stroke="#a31f6d" stroke-width="1.1"/>
+    <line x1="25.80" y1="20" x2="23.20" y2="25.00" stroke="#a31f6d" stroke-width="1.1"/>
+    <line x1="30.00" y1="20" x2="27.40" y2="25.00" stroke="#a31f6d" stroke-width="1.1"/>
+    <line x1="34.20" y1="20" x2="31.60" y2="25.00" stroke="#a31f6d" stroke-width="1.1"/>
+    <line x1="38.40" y1="20" x2="35.80" y2="25.00" stroke="#a31f6d" stroke-width="1.1"/>
+    <line x1="42.60" y1="20" x2="40.00" y2="25.00" stroke="#a31f6d" stroke-width="1.1"/>
+    <line x1="46.80" y1="20" x2="44.20" y2="25.00" stroke="#a31f6d" stroke-width="1.1"/>
+    <line x1="51.00" y1="20" x2="48.40" y2="25.00" stroke="#a31f6d" stroke-width="1.1"/>
+    <line x1="55.20" y1="20" x2="52.60" y2="25.00" stroke="#a31f6d" stroke-width="1.1"/>
+    <line x1="59.40" y1="20" x2="56.80" y2="25.00" stroke="#a31f6d" stroke-width="1.1"/>
+  </g>
+  <rect x="0.5" y="0.5" width="71" height="31" rx="4" fill="none" stroke="#cbd5e1" stroke-width="1"/>
+</svg>

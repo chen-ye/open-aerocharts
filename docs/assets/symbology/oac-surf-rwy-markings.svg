@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="72" height="28" viewBox="0 0 72 28" fill="none">
+  <defs>
+    <clipPath id="clip-card"><rect x="1" y="1" width="70" height="26" rx="3.5"/></clipPath>
+  </defs>
+  <rect x="0.5" y="0.5" width="71" height="27" rx="4" fill="#141821"/>
+  <g clip-path="url(#clip-card)">
+    <rect x="4" y="4" width="64" height="20" fill="#505161" stroke="#888b9e" stroke-width="0.9"/>
+    <line x1="6" y1="6.2" x2="66" y2="6.2" stroke="#f8fafc" stroke-width="0.9" stroke-opacity="0.88"/>
+    <line x1="6" y1="21.8" x2="66" y2="21.8" stroke="#f8fafc" stroke-width="0.9" stroke-opacity="0.88"/>
+    <path d="M7.5 8.5H14.5 M7.5 11.2H14.5 M7.5 16.8H14.5 M7.5 19.5H14.5" stroke="#f8fafc" stroke-width="1.35"/>
+    <path d="M20 8.8H26 M20 10.8H26 M20 17.2H26 M20 19.2H26" stroke="#f8fafc" stroke-width="1.15"/>
+    <rect x="32" y="8.4" width="11" height="3.2" fill="#f8fafc"/>
+    <rect x="32" y="16.4" width="11" height="3.2" fill="#f8fafc"/>
+    <path d="M49 9.2H54.5 M49 18.8H54.5" stroke="#f8fafc" stroke-width="1.2"/>
+    <line x1="18" y1="14" x2="65" y2="14" stroke="#f8fafc" stroke-width="1.25" stroke-dasharray="5.5 3.5"/>
+  </g>
+  <rect x="0.5" y="0.5" width="71" height="27" rx="4" fill="none" stroke="#303848" stroke-width="1"/>
+</svg>

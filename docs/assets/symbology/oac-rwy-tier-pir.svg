@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="124" height="26" viewBox="0 0 124 26" fill="none">
+  <defs>
+    <clipPath id="clip-card"><rect x="1" y="1" width="122" height="24" rx="3.5"/></clipPath>
+  </defs>
+  <rect x="0.5" y="0.5" width="123" height="25" rx="4" fill="#141821"/>
+  <g clip-path="url(#clip-card)">
+    <rect x="4" y="4" width="116" height="18" fill="#505161" stroke="#888b9e" stroke-width="0.9"/>
+    <line x1="6" y1="5.8" x2="118" y2="5.8" stroke="#f8fafc" stroke-width="0.9" stroke-opacity="0.88"/>
+    <line x1="6" y1="20.2" x2="118" y2="20.2" stroke="#f8fafc" stroke-width="0.9" stroke-opacity="0.88"/>
+    <path d="M8 7.8H16 M8 10.3H16 M8 15.7H16 M8 18.2H16" stroke="#f8fafc" stroke-width="1.35"/>
+    <line x1="22" y1="13" x2="116" y2="13" stroke="#f8fafc" stroke-width="1.2" stroke-dasharray="6.5 4.5"/>
+    <rect x="44" y="7.8" width="12" height="2.8" fill="#f8fafc"/>
+    <rect x="44" y="15.4" width="12" height="2.8" fill="#f8fafc"/>
+    <path d="M25 7.5H32 M25 9.2H32 M25 10.9H32 M25 15.1H32 M25 16.8H32 M25 18.5H32" stroke="#f8fafc" stroke-width="0.95"/>
+    <path d="M63 8.0H69 M63 9.9H69 M63 16.1H69 M63 18.0H69" stroke="#f8fafc" stroke-width="0.95"/>
+    <path d="M77 8.0H83 M77 9.9H83 M77 16.1H83 M77 18.0H83" stroke="#f8fafc" stroke-width="0.95"/>
+    <path d="M91 8.8H97 M91 17.2H97" stroke="#f8fafc" stroke-width="1.15"/>
+    <path d="M104 8.8H110 M104 17.2H110" stroke="#f8fafc" stroke-width="1.15"/>
+  </g>
+  <rect x="0.5" y="0.5" width="123" height="25" rx="4" fill="none" stroke="#303848" stroke-width="1"/>
+</svg>

@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="32" viewBox="0 0 64 32" fill="none">
+  <defs>
+    <clipPath id="clip-card"><rect x="1" y="1" width="62" height="30" rx="3.5"/></clipPath>
+  </defs>
+  <g clip-path="url(#clip-card)">
+    <rect x="0" y="0" width="32" height="32" fill="#f4f6f9"/>
+    <rect x="32" y="0" width="32" height="32" fill="#141821"/>
+    <line x1="32" y1="0" x2="32" y2="32" stroke="#303848" stroke-width="1"/>
+    <g transform="translate(5.00, 5.00) scale(0.6875)">
+      <path d="M4 3H6V5L28 8.5V15.5L6 19V29H4V3ZM6 7.03V16.97L12 16.02V7.98L6 7.03ZM14 8.3V15.7L19 14.91V9.09L14 8.3ZM21 9.41V14.59L26 13.79V10.21L21 9.41Z" fill="#1c2024"/>
+    </g>
+    <g transform="translate(37.00, 5.00) scale(0.6875)">
+      <path d="M4 3H6V5L28 8.5V15.5L6 19V29H4V3ZM6 7.03V16.97L12 16.02V7.98L6 7.03ZM14 8.3V15.7L19 14.91V9.09L14 8.3ZM21 9.41V14.59L26 13.79V10.21L21 9.41Z" fill="#b0b4ba"/>
+    </g>
+  </g>
+  <rect x="0.5" y="0.5" width="63" height="31" rx="4" fill="none" stroke="#cbd5e1" stroke-width="1"/>
+</svg>

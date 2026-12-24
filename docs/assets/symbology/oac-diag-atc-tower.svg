@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="36" viewBox="0 0 64 36" fill="none">
+  <defs>
+    <clipPath id="clip-card"><rect x="1" y="1" width="62" height="34" rx="3.5"/></clipPath>
+  </defs>
+  <g clip-path="url(#clip-card)">
+    <rect x="0" y="0" width="32" height="36" fill="#f4f6f9"/>
+    <rect x="32" y="0" width="32" height="36" fill="#141821"/>
+    <line x1="32" y1="0" x2="32" y2="36" stroke="#303848" stroke-width="1"/>
+    <g transform="translate(6.50, 2.50) scale(0.5938)">
+      <path d="M15 2H17V6H28V8H26L23 15H20L21.5 28H25V30H7V28H10.5L12 15H9L6 8H4V6H15V2ZM8.18 8L10.32 13H21.68L23.82 8H8.18ZM14.01 15L12.51 28H19.49L17.99 15H14.01Z" fill="#1c2024"/>
+    </g>
+    <g transform="translate(38.50, 2.50) scale(0.5938)">
+      <path d="M15 2H17V6H28V8H26L23 15H20L21.5 28H25V30H7V28H10.5L12 15H9L6 8H4V6H15V2ZM8.18 8L10.32 13H21.68L23.82 8H8.18ZM14.01 15L12.51 28H19.49L17.99 15H14.01Z" fill="#b0b4ba"/>
+    </g>
+    <text x="16" y="31.5" fill="#1c2024" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="7.2" font-weight="700" text-anchor="middle">TWR</text>
+    <text x="48" y="31.5" fill="#b0b4ba" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="7.2" font-weight="700" text-anchor="middle">TWR</text>
+  </g>
+  <rect x="0.5" y="0.5" width="63" height="35" rx="4" fill="none" stroke="#cbd5e1" stroke-width="1"/>
+</svg>

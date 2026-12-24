@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="40" height="32" viewBox="0 0 40 32" fill="none">
+  <defs>
+    <clipPath id="clip-card"><rect x="1" y="1" width="38" height="30" rx="3.5"/></clipPath>
+  </defs>
+  <rect x="0.5" y="0.5" width="39" height="31" rx="4" fill="#ffffff"/>
+  <g clip-path="url(#clip-card)">
+    <circle cx="13" cy="23.5" r="2.2" fill="none" stroke="#1a1d21" stroke-width="1.35"/>
+    <line x1="13" y1="7" x2="13" y2="21.3" stroke="#1a1d21" stroke-width="1.5"/>
+    <polygon points="13,8 30,11 30,15 13,18" fill="none" stroke="#1a1d21" stroke-width="1.35" stroke-linejoin="miter"/>
+    <line x1="19" y1="9.1" x2="19" y2="16.9" stroke="#1a1d21" stroke-width="1.0"/>
+    <line x1="25" y1="10.1" x2="25" y2="15.9" stroke="#1a1d21" stroke-width="1.0"/>
+  </g>
+  <rect x="0.5" y="0.5" width="39" height="31" rx="4" fill="none" stroke="#cbd5e1" stroke-width="1"/>
+</svg>
