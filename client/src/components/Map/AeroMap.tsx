@@ -1430,6 +1430,52 @@ export const AeroMap: React.FC<AeroMapProps> = ({
 			[labelFontBold],
 		);
 
+	const boundaryLineLabelLeftLayout: maplibregl.SymbolLayerSpecification["layout"] =
+		useMemo(
+			() => ({
+				"text-field": ["get", "left_name"],
+				"text-font": labelFontBold,
+				"text-size": 11,
+				"text-anchor": "center",
+				"symbol-placement": "line",
+				"text-keep-upright": true,
+				"text-max-angle": 45,
+				"text-allow-overlap": false,
+				"text-ignore-placement": false,
+				"symbol-spacing": 220,
+				"text-offset": [
+					"case",
+					["==", ["get", "tier"], "artcc"],
+					["literal", [0, -1.15]],
+					["literal", [0, -0.85]],
+				] as unknown as maplibregl.ExpressionSpecification,
+			}),
+			[labelFontBold],
+		);
+
+	const boundaryLineLabelRightLayout: maplibregl.SymbolLayerSpecification["layout"] =
+		useMemo(
+			() => ({
+				"text-field": ["get", "right_name"],
+				"text-font": labelFontBold,
+				"text-size": 11,
+				"text-anchor": "center",
+				"symbol-placement": "line",
+				"text-keep-upright": true,
+				"text-max-angle": 45,
+				"text-allow-overlap": false,
+				"text-ignore-placement": false,
+				"symbol-spacing": 220,
+				"text-offset": [
+					"case",
+					["==", ["get", "tier"], "artcc"],
+					["literal", [0, 1.15]],
+					["literal", [0, 0.85]],
+				] as unknown as maplibregl.ExpressionSpecification,
+			}),
+			[labelFontBold],
+		);
+
 	const getZoomRankFilter = (
 		baseZooms: Record<number, number>,
 	): maplibregl.ExpressionSpecification => {
@@ -2069,26 +2115,9 @@ export const AeroMap: React.FC<AeroMapProps> = ({
 										id="boundary-artcc-line"
 										type="line"
 										source="src-boundary"
-										source-layer="boundary_airspace"
+										source-layer="boundary_lines"
 										beforeId="anchor-boundary-special"
-										filter={[
-											"all",
-											["!=", ["get", "local_type"], "ARTCC_H"],
-											[
-												"any",
-												["in", ["get", "type"], ["literal", ["ARTCC", "ACC"]]],
-												["==", ["get", "local_type"], "CERAP"],
-												[
-													"all",
-													[
-														"in",
-														["get", "type"],
-														["literal", ["CTA", "FIR", "OCA", "UTA"]],
-													],
-													["==", ["get", "local_type"], "ARTCC"],
-												],
-											],
-										]}
+										filter={["==", ["get", "tier"], "artcc"]}
 										layout={{
 											"line-join": "round",
 										}}
@@ -2102,19 +2131,9 @@ export const AeroMap: React.FC<AeroMapProps> = ({
 										id="boundary-fir-line"
 										type="line"
 										source="src-boundary"
-										source-layer="boundary_airspace"
+										source-layer="boundary_lines"
 										beforeId="anchor-boundary-special"
-										filter={[
-											"all",
-											["!=", ["get", "local_type"], "ARTCC_H"],
-											["!=", ["get", "local_type"], "ARTCC"],
-											["!=", ["get", "local_type"], "CERAP"],
-											[
-												"in",
-												["get", "type"],
-												["literal", ["FIR", "OCA", "UTA", "CTA", "CTA-P"]],
-											],
-										]}
+										filter={["==", ["get", "tier"], "fir"]}
 										paint={{
 											"line-color": getAirspaceColor("ARTCC"),
 											"line-width": 1.1,
@@ -2123,37 +2142,33 @@ export const AeroMap: React.FC<AeroMapProps> = ({
 										}}
 									/>
 									<Layer
-										id="boundary-artcc-label"
+										id="boundary-artcc-label-left"
 										type="symbol"
 										source="src-boundary"
-										source-layer="boundary_airspace"
+										source-layer="boundary_lines"
 										beforeId="anchor-labels-boundary-special"
 										minzoom={4}
-										filter={[
-											"all",
-											["!=", ["get", "local_type"], "ARTCC_H"],
-											[
-												"any",
-												[
-													"in",
-													["get", "type"],
-													[
-														"literal",
-														[
-															"ARTCC",
-															"ACC",
-															"FIR",
-															"OCA",
-															"UTA",
-															"CTA",
-															"CTA-P",
-														],
-													],
-												],
-												["==", ["get", "local_type"], "CERAP"],
-											],
-										]}
-										layout={boundaryLabelLayout}
+										filter={["!=", ["coalesce", ["get", "left_name"], ""], ""]}
+										layout={boundaryLineLabelLeftLayout}
+										paint={{
+											"text-color": getAirspaceTextColor(
+												"ARTCC",
+												false,
+												isDarkMap,
+											),
+											"text-halo-color": haloColor,
+											"text-halo-width": 1.5,
+										}}
+									/>
+									<Layer
+										id="boundary-artcc-label-right"
+										type="symbol"
+										source="src-boundary"
+										source-layer="boundary_lines"
+										beforeId="anchor-labels-boundary-special"
+										minzoom={4}
+										filter={["!=", ["coalesce", ["get", "right_name"], ""], ""]}
+										layout={boundaryLineLabelRightLayout}
 										paint={{
 											"text-color": getAirspaceTextColor(
 												"ARTCC",

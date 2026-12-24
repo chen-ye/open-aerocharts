@@ -556,7 +556,32 @@ def _run_surface_and_enrichment_checks(output_dir, decode_cached):
             else:
                 record("KSFO localizers part='antenna' Point preservation (10/163/396)", None)
 
-    # 4. Archive size guard
+    # 4. Deduplicated boundary_lines layer in boundary.pmtiles
+    bnd_path = os.path.join(output_dir, "boundary.pmtiles")
+    for label, (z, x, y), expected_left, expected_right in (
+        ("SEATTLE/SALT LAKE CITY deduplicated boundary_lines border (7/21/46)", (7, 21, 46), "SALT LAKE CITY", "SEATTLE"),
+        ("OAKLAND/LOS ANGELES deduplicated boundary_lines border (7/21/50)", (7, 21, 50), "LOS ANGELES", "OAKLAND"),
+    ):
+        bnd_layers = parse_tile_layers(decode_cached(bnd_path, z, x, y))
+        bnd_lines = bnd_layers.get("boundary_lines", [])
+        matching = [
+            f["properties"]
+            for f in bnd_lines
+            if f.get("properties", {}).get("tier") == "artcc"
+            and {f.get("properties", {}).get("left_name"), f.get("properties", {}).get("right_name")} == {expected_left, expected_right}
+        ]
+        if len(matching) != 1:
+            record(label, f"Expected exactly 1 deduplicated shared border feature, got {len(matching)}: {matching}")
+        elif (
+            matching[0].get("left_name") != expected_left
+            or matching[0].get("right_name") != expected_right
+            or matching[0].get("shared") is not True
+        ):
+            record(label, f"Unexpected boundary_lines properties: {matching[0]}")
+        else:
+            record(label, None)
+
+    # 5. Archive size guard
     size_label = f"Archive size budget guard (<= {MAX_AIRPORT_DIAGRAMS_MIB:.0f} MiB diagrams, < {MAX_TOTAL_ARCHIVES_MIB:.0f} MiB total)"
     if not os.path.exists(diag_path):
         record(size_label, f"Missing {diag_path}")

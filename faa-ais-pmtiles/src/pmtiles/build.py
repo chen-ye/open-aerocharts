@@ -175,10 +175,11 @@ def main():
     cmd_enroute = "uv run tippecanoe -Z0 -z8 -r1 -o output/enroute.pmtiles --no-feature-limit --no-tile-size-limit -f " + " ".join(
         enroute_layers
     )
-    cmd_boundary = (
-        "uv run tippecanoe -Z0 -z8 -o output/boundary.pmtiles "
-        "--no-feature-limit --no-tile-size-limit -f "
-        "-l boundary_airspace data/boundary_airspace.fgb"
+    boundary_layers = ["-L boundary_airspace:data/boundary_airspace.fgb"]
+    if os.path.exists("data/boundary_lines.fgb"):
+        boundary_layers.append("-L boundary_lines:data/boundary_lines.fgb")
+    cmd_boundary = "uv run tippecanoe -Z0 -z8 -o output/boundary.pmtiles --no-feature-limit --no-tile-size-limit -f " + " ".join(
+        boundary_layers
     )
     cmd_airports_navaids = (
         "uv run tippecanoe -Z0 -z10 -o output/airports_navaids.pmtiles --no-feature-limit --no-tile-size-limit -f "

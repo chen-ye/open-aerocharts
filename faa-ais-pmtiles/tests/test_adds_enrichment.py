@@ -10,7 +10,12 @@ from shapely.geometry import Polygon
 
 from src.adds import fetch as adds_fetch
 from src.adds.airspaces_3d import BIT_TRSA, classify_3d_bit
-from src.adds.convert import convert_airspaces, convert_boundary_airspace, convert_sua
+from src.adds.convert import (
+    build_deduped_boundary_lines,
+    convert_airspaces,
+    convert_boundary_airspace,
+    convert_sua,
+)
 from src.osm import fetch as osm_fetch
 from src.vfr import fetch as vfr_fetch
 
@@ -465,6 +470,132 @@ class TestBoundaryAirspaceBufferCleanup(unittest.TestCase):
             self.assertEqual(len(gdf_bnd), 1)
             self.assertEqual(gdf_bnd.iloc[0]["type"], "ARTCC")
             self.assertEqual(len(gdf_bnd[gdf_bnd["type"] == "TRSA"]), 0)
+
+    def test_build_deduped_boundary_lines_collapses_shared_artcc_edges_and_excludes_artcc_h(self) -> None:
+        # Two adjacent ARTCCs sharing an L-shaped border (one vertical + one oblique segment),
+        # plus an ARTCC_H copy that must be excluded and a coinciding FIR along the northern edge.
+        seattle_coords = [
+            [-120.0, 44.0],
+            [-118.0, 44.0],
+            [-118.0, 45.0],
+            [-117.0, 46.0],
+            [-120.0, 46.0],
+            [-120.0, 44.0],
+        ]
+        # Give Salt Lake City an intermediate vertex along the vertical edge and a geodesic midpoint on the oblique edge
+        slc_coords = [
+            [-118.0, 44.0],
+            [-115.0, 44.0],
+            [-115.0, 46.0],
+            [-117.0, 46.0],
+            [-117.5, 45.502],
+            [-118.0, 45.0],
+            [-118.0, 44.5],
+            [-118.0, 44.0],
+        ]
+        vancouver_fir_coords = [
+            [-120.0, 46.0],
+            [-117.0, 46.0],
+            [-117.0, 48.0],
+            [-120.0, 48.0],
+            [-120.0, 46.0],
+        ]
+        raw_geojson = {
+            "type": "FeatureCollection",
+            "features": [
+                {
+                    "type": "Feature",
+                    "geometry": {"type": "Polygon", "coordinates": [seattle_coords]},
+                    "properties": {
+                        "NAME": "SEATTLE",
+                        "IDENT": "ZSE",
+                        "TYPE_CODE": "ARTCC",
+                        "LOCAL_TYPE": "ARTCC_L",
+                    },
+                },
+                {
+                    "type": "Feature",
+                    "geometry": {"type": "Polygon", "coordinates": [seattle_coords]},
+                    "properties": {
+                        "NAME": "SEATTLE HIGH",
+                        "IDENT": "ZSE",
+                        "TYPE_CODE": "ARTCC",
+                        "LOCAL_TYPE": "ARTCC_H",
+                    },
+                },
+                {
+                    "type": "Feature",
+                    "geometry": {"type": "Polygon", "coordinates": [slc_coords]},
+                    "properties": {
+                        "NAME": "SALT LAKE CITY",
+                        "IDENT": "ZLC",
+                        "TYPE_CODE": "ARTCC",
+                        "LOCAL_TYPE": "ARTCC_L",
+                    },
+                },
+                {
+                    "type": "Feature",
+                    "geometry": {"type": "Polygon", "coordinates": [vancouver_fir_coords]},
+                    "properties": {
+                        "NAME": "VANCOUVER FIR",
+                        "IDENT": "CZVR",
+                        "TYPE_CODE": "FIR",
+                        "LOCAL_TYPE": "FIR",
+                    },
+                },
+            ],
+        }
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            raw_path = os.path.join(tmpdir, "boundary_raw.geojson")
+            out_poly = os.path.join(tmpdir, "boundary_airspace.fgb")
+            out_lines = os.path.join(tmpdir, "boundary_lines.fgb")
+            with open(raw_path, "w") as f:
+                json.dump(raw_geojson, f)
+
+            convert_boundary_airspace(raw_path=raw_path, output=out_poly, lines_output=out_lines)
+            self.assertTrue(os.path.exists(out_lines))
+
+            lines = gpd.read_file(out_lines, engine="pyogrio")
+            # ARTCC_H must never appear on either side
+            self.assertFalse((lines["left_name"] == "SEATTLE HIGH").any())
+            self.assertFalse((lines["right_name"] == "SEATTLE HIGH").any())
+
+            # Shared SEATTLE / SALT LAKE CITY border must collapse into exactly 1 continuous artcc chain
+            zse_zlc = lines[(lines["tier"] == "artcc") & (lines["left_name"] == "SALT LAKE CITY") & (lines["right_name"] == "SEATTLE")]
+            self.assertEqual(len(zse_zlc), 1)
+            self.assertTrue(bool(zse_zlc.iloc[0]["shared"]))
+
+            # Verify geographic orientation: left normal points into SALT LAKE CITY (East), right into SEATTLE (West)
+            coords = list(zse_zlc.iloc[0].geometry.coords)
+            dy = coords[-1][1] - coords[0][1]
+            left_normal_x = -dy
+            self.assertGreater(left_normal_x, 0.0, "Left normal must point East into SALT LAKE CITY")
+
+            # Coinciding VANCOUVER FIR edge along SEATTLE's northern border is suppressed from fir tier
+            # and credited to the opposite side of the artcc chain.
+            zse_yvr = lines[(lines["tier"] == "artcc") & (lines["left_name"] == "SEATTLE") & (lines["right_name"] == "VANCOUVER FIR")]
+            self.assertEqual(len(zse_yvr), 1)
+            self.assertTrue(bool(zse_yvr.iloc[0]["shared"]))
+            fir_on_46n = lines[(lines["tier"] == "fir") & lines.geometry.apply(lambda g: all(abs(y - 46.0) < 1e-4 for _, y in g.coords))]
+            self.assertEqual(len(fir_on_46n), 0)
+
+    def test_build_deduped_boundary_lines_collapses_stacked_same_side_polygons(self) -> None:
+        poly = Polygon([(-130.0, 35.0), (-125.0, 35.0), (-125.0, 40.0), (-130.0, 40.0), (-130.0, 35.0)])
+        gdf = gpd.GeoDataFrame(
+            [
+                {"name": "OAKLAND OCEANIC FIR", "ident": "KZAK", "type": "FIR", "local_type": "FIR", "geometry": poly},
+                {"name": "OAKLAND OCEANIC CTA", "ident": "KZAK", "type": "CTA", "local_type": "CTA", "geometry": poly},
+            ],
+            crs="EPSG:4326",
+        )
+        lines = build_deduped_boundary_lines(gdf)
+        self.assertEqual(len(lines), 1)
+        row = lines.iloc[0]
+        self.assertEqual(row["tier"], "fir")
+        self.assertEqual(row["left_name"], "OAKLAND OCEANIC FIR")
+        self.assertEqual(row["right_name"], "")
+        self.assertFalse(bool(row["shared"]))
 
 
 class TestAddsFetcherMigration(unittest.TestCase):

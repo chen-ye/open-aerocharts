@@ -158,7 +158,7 @@ Example:
 
 ### 3. Airspaces
 
-- **Layer**: `airspaces`, `enroute`, `boundary_airspace`
+- **Layer**: `airspaces`, `enroute`, `boundary_airspace`, `boundary_lines` (deduplicated single-copy `artcc`/`fir` `LineString` chains with `tier`, `left_name`, `right_name`, and `shared` for non-overlapping borders and sided labels)
 
 ```typescript
 type AirspaceType =

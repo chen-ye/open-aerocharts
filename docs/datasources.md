@@ -66,7 +66,7 @@ Download:
 | Layer                                    | FeatureServer Service              | Status         | Output                                                      |
 | ---------------------------------------- | ---------------------------------- | -------------- | ----------------------------------------------------------- |
 | Special Use Airspace                     | `Special_Use_Airspace`             | ✅ Implemented | `data/airspaces.fgb` (merged)                               |
-| Boundary Airspace (ARTCC/FIR/CTA)        | `Boundary_Airspace`                | ✅ Implemented | `data/boundary_airspace.fgb` (`TRSA` routed from `boundary_airspace_raw.geojson` into `airspaces.pmtiles` + `airspaces_3d.bin`) |
+| Boundary Airspace (ARTCC/FIR/CTA)        | `Boundary_Airspace`                | ✅ Implemented | `data/boundary_airspace.fgb` + deduplicated sided-label `data/boundary_lines.fgb` (`→ boundary.pmtiles`; `TRSA` routed into `airspaces.pmtiles` + `airspaces_3d.bin`) |
 | Mode C Veil                              | `Class_Airspace` (`LOCAL_TYPE='MODE C'`) | ✅ Implemented | `data/airspaces.fgb` (merged)                         |
 | Holding Pattern                          | `HoldingPattern` (internal layer `name`: `Holding_Pattern`; `Holding_Pattern/FeatureServer/0` returns ArcGIS JSON error `400 Invalid URL`) | ✅ Implemented | `data/holding_patterns.fgb` |
 | Digital Obstacle File (DOF)              | `Digital_Obstacle_File`            | ✅ Implemented | `data/obstacles.fgb`, plus `CTRL TWR` height fusion (`atc_towers`) |
