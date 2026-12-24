@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="72" height="32" viewBox="0 0 72 32" fill="none">
+  <defs>
+    <clipPath id="clip-card"><rect x="1" y="1" width="70" height="30" rx="3.5"/></clipPath>
+  </defs>
+  <rect x="0.5" y="0.5" width="71" height="31" rx="4" fill="#f8fafc"/>
+  <g clip-path="url(#clip-card)">
+    <path d="M5 30 A52 26 0 0 1 39 7.5" fill="none" stroke="#1565c0" stroke-width="2.5"/>
+    <path d="M5 30 A24 19 0 0 1 28 16" fill="none" stroke="#1565c0" stroke-width="1.6"/>
+    <rect x="41.5" y="5.5" width="24" height="21" rx="2.4" fill="#ffffff" stroke="#1565c0" stroke-width="1.15"/>
+    <text x="53.5" y="14.2" fill="#1565c0" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="7.6" font-weight="700" text-anchor="middle">110</text>
+    <line x1="45.0" y1="16" x2="62.0" y2="16" stroke="#1565c0" stroke-width="0.95"/>
+    <text x="53.5" y="23.6" fill="#1565c0" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="7" font-weight="700" text-anchor="middle">SFC</text>
+  </g>
+  <rect x="0.5" y="0.5" width="71" height="31" rx="4" fill="none" stroke="#cbd5e1" stroke-width="1"/>
+</svg>

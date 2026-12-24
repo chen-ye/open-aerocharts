@@ -91,6 +91,38 @@ FAA_BLACK_15 = "#d9dce0"
 IAC9_GRAY = "#e6e6e6"
 IAC9_HOTSPOT = "#955101"
 
+# ForeFlight Digital reference cards (ForeFlight Mobile Guide v18.9 / MFB v18.7 / EAD v18.6)
+FF_LIGHT_BG = "#f8fafc"
+FF_LIGHT_BORDER = "#cbd5e1"
+FF_DARK_BG = "#181c24"
+FF_DARK_BORDER = "#334155"
+FF_BLUE = "#1565c0"
+FF_BLUE_DARK_CHIP = "#3b82f6"
+FF_MAGENTA = "#b81d78"
+FF_CYAN = "#00c8e8"
+FF_CYAN_DEEP = "#008fa8"
+FF_CYAN_STAR = "#00a8c6"
+FF_TEAL = "#00a68c"
+FF_ORANGE = "#ea580c"
+FF_OLIVE = "#8a7824"
+FF_MAROON = "#881b28"
+FF_YELLOW = "#facc15"
+FF_YELLOW_BRIGHT = "#fde047"
+FF_MTR_LINE = "#d4a017"
+FF_GREEN = "#15803d"
+FF_GREEN_GRID = "#22a559"
+FF_RED = "#dc2626"
+FF_RED_BRIGHT = "#ef4444"
+FF_AMBER = "#f59e0b"
+FF_BLACK = "#111827"
+FF_NAVAID_GRAY = "#a3adb9"
+FF_CHARCOAL = "#2b303a"
+FF_APRON = "#dce2e9"
+FF_TAXIWAY = "#7e8896"
+FF_TAXIWAY_LIGHT = "#a8b2bf"
+FF_BUILDING = "#5b6472"
+FF_GRAY_LINE = "#64748b"
+
 
 # ---------------------------------------------------------------------------
 # SVG assembly helpers
@@ -132,6 +164,36 @@ def card_dark(w: int, h: int, inner: str, defs: str = "", clip: bool = True) -> 
     border = (
         f'  <rect x="0.5" y="0.5" width="{w - 1}" height="{h - 1}" rx="4" '
         f'fill="none" stroke="{OAC_BORDER}" stroke-width="1"/>'
+    )
+    content = f'  <g clip-path="url(#clip-card)">\n{inner}\n  </g>' if clip else inner
+    return svg_doc(w, h, f"{bg}\n{content}\n{border}", all_defs)
+
+
+def card_ff_light(w: int, h: int, inner: str, defs: str = "", clip: bool = True) -> str:
+    clip_def = (
+        f'    <clipPath id="clip-card">'
+        f'<rect x="1" y="1" width="{w - 2}" height="{h - 2}" rx="3.5"/></clipPath>'
+    )
+    all_defs = f"{clip_def}\n{defs}" if (clip and defs) else (clip_def if clip else defs)
+    bg = f'  <rect x="0.5" y="0.5" width="{w - 1}" height="{h - 1}" rx="4" fill="{FF_LIGHT_BG}"/>'
+    border = (
+        f'  <rect x="0.5" y="0.5" width="{w - 1}" height="{h - 1}" rx="4" '
+        f'fill="none" stroke="{FF_LIGHT_BORDER}" stroke-width="1"/>'
+    )
+    content = f'  <g clip-path="url(#clip-card)">\n{inner}\n  </g>' if clip else inner
+    return svg_doc(w, h, f"{bg}\n{content}\n{border}", all_defs)
+
+
+def card_ff_dark(w: int, h: int, inner: str, defs: str = "", clip: bool = True) -> str:
+    clip_def = (
+        f'    <clipPath id="clip-card">'
+        f'<rect x="1" y="1" width="{w - 2}" height="{h - 2}" rx="3.5"/></clipPath>'
+    )
+    all_defs = f"{clip_def}\n{defs}" if (clip and defs) else (clip_def if clip else defs)
+    bg = f'  <rect x="0.5" y="0.5" width="{w - 1}" height="{h - 1}" rx="4" fill="{FF_DARK_BG}"/>'
+    border = (
+        f'  <rect x="0.5" y="0.5" width="{w - 1}" height="{h - 1}" rx="4" '
+        f'fill="none" stroke="{FF_DARK_BORDER}" stroke-width="1"/>'
     )
     content = f'  <g clip-path="url(#clip-card)">\n{inner}\n  </g>' if clip else inner
     return svg_doc(w, h, f"{bg}\n{content}\n{border}", all_defs)
@@ -655,6 +717,188 @@ def faa_wind_turbine(cx: float, cy: float, color: str) -> str:
 
 
 # ---------------------------------------------------------------------------
+# Reusable ForeFlight Digital cartographic symbol primitives
+# ---------------------------------------------------------------------------
+
+
+def ff_apt_circle(
+    cx: float,
+    cy: float,
+    r: float,
+    color: str,
+    ticks: bool = False,
+    dot: bool = False,
+    letter: str | None = None,
+    letter_size: float | None = None,
+    anchor: bool = False,
+) -> str:
+    parts: list[str] = []
+    if ticks:
+        # Unified black casing around circle + 4 cardinal fuel/service ticks
+        t_out = r + 3.2
+        t_in = r + 2.2
+        parts.append(
+            f'    <path d="M{cx:g} {cy - t_out:.2f}V{cy + t_out:.2f} '
+            f'M{cx - t_out:.2f} {cy:g}H{cx + t_out:.2f}" '
+            f'stroke="{FF_BLACK}" stroke-width="3.6" stroke-linecap="butt"/>'
+        )
+        parts.append(f'    <circle cx="{cx:g}" cy="{cy:g}" r="{r + 1.15:.2f}" fill="{FF_BLACK}"/>')
+        parts.append(
+            f'    <path d="M{cx:g} {cy - t_in:.2f}V{cy + t_in:.2f} '
+            f'M{cx - t_in:.2f} {cy:g}H{cx + t_in:.2f}" '
+            f'stroke="{color}" stroke-width="1.8" stroke-linecap="butt"/>'
+        )
+        parts.append(f'    <circle cx="{cx:g}" cy="{cy:g}" r="{r:g}" fill="{color}"/>')
+    else:
+        parts.append(
+            f'    <circle cx="{cx:g}" cy="{cy:g}" r="{r:g}" fill="{color}" '
+            f'stroke="{FF_BLACK}" stroke-width="1.25"/>'
+        )
+    if dot:
+        parts.append(f'    <circle cx="{cx:g}" cy="{cy:g}" r="1.9" fill="#ffffff"/>')
+    if letter:
+        sz = letter_size if letter_size is not None else r * 1.15
+        parts.append(txt(cx, cy + sz * 0.36, letter, "#ffffff", size=sz, weight="700"))
+    if anchor:
+        # Crisp delicate white anchor sized cleanly inside filled airport circle
+        s = r * 0.72
+        parts.append(
+            "\n".join(
+                [
+                    f'    <circle cx="{cx:g}" cy="{cy - s * 0.62:.2f}" r="{s * 0.19:.2f}" fill="none" stroke="#ffffff" stroke-width="0.95"/>',
+                    f'    <line x1="{cx:g}" y1="{cy - s * 0.42:.2f}" x2="{cx:g}" y2="{cy + s * 0.72:.2f}" stroke="#ffffff" stroke-width="1.05"/>',
+                    f'    <line x1="{cx - s * 0.42:.2f}" y1="{cy - s * 0.16:.2f}" x2="{cx + s * 0.42:.2f}" y2="{cy - s * 0.16:.2f}" stroke="#ffffff" stroke-width="0.95"/>',
+                    f'    <path d="M{cx - s * 0.62:.2f} {cy + s * 0.28:.2f} A{s * 0.68:.2f} {s * 0.62:.2f} 0 0 0 {cx + s * 0.62:.2f} {cy + s * 0.28:.2f}" fill="none" stroke="#ffffff" stroke-width="1.05" stroke-linecap="round"/>',
+                    f'    <path d="M{cx - s * 0.72:.2f} {cy + s * 0.42:.2f} L{cx - s * 0.64:.2f} {cy + s * 0.18:.2f} L{cx - s * 0.42:.2f} {cy + s * 0.30:.2f}" fill="none" stroke="#ffffff" stroke-width="0.9" stroke-linejoin="round"/>',
+                    f'    <path d="M{cx + s * 0.72:.2f} {cy + s * 0.42:.2f} L{cx + s * 0.64:.2f} {cy + s * 0.18:.2f} L{cx + s * 0.42:.2f} {cy + s * 0.30:.2f}" fill="none" stroke="#ffffff" stroke-width="0.9" stroke-linejoin="round"/>',
+                ]
+            )
+        )
+    return "\n".join(parts)
+
+
+def ff_star5_filled(cx: float, cy: float, r_out: float, r_in: float, color: str) -> str:
+    pts: list[str] = []
+    for i in range(10):
+        ang = math.radians(-90 + i * 36)
+        r = r_out if i % 2 == 0 else r_in
+        pts.append(f"{cx + r * math.cos(ang):.2f},{cy + r * math.sin(ang):.2f}")
+    return f'    <polygon points="{" ".join(pts)}" fill="{color}"/>'
+
+
+def ff_hollow_dot(cx: float, cy: float, r: float = 2.0, sw: float = 1.05) -> str:
+    return (
+        f'    <circle cx="{cx:g}" cy="{cy:g}" r="{r:g}" fill="#ffffff" '
+        f'stroke="{FF_BLACK}" stroke-width="{sw:g}"/>'
+    )
+
+
+def ff_hex_navaid(cx: float, cy: float, r: float, sw: float = 1.35) -> str:
+    pts = [
+        f"{cx + r * math.cos(math.radians(a)):.2f},{cy + r * math.sin(math.radians(a)):.2f}"
+        for a in (0, 60, 120, 180, 240, 300)
+    ]
+    return "\n".join(
+        [
+            f'    <polygon points="{" ".join(pts)}" fill="{FF_NAVAID_GRAY}" stroke="{FF_BLACK}" stroke-width="{sw:g}" stroke-linejoin="miter"/>',
+            ff_hollow_dot(cx, cy, 2.0, sw=1.05),
+        ]
+    )
+
+
+def ff_vortac_navaid(cx: float, cy: float, r: float) -> str:
+    lobe_h = r * 0.44
+
+    def hv(deg: float) -> tuple[float, float]:
+        rad = math.radians(deg)
+        return (cx + r * math.cos(rad), cy + r * math.sin(rad))
+
+    def ext(p: tuple[float, float], normal_deg: float) -> tuple[float, float]:
+        rad = math.radians(normal_deg)
+        return (p[0] + lobe_h * math.cos(rad), p[1] + lobe_h * math.sin(rad))
+
+    v_ul_top = hv(-120)
+    v_ur_top = hv(-60)
+    v_right = hv(0)
+    v_lr_bot = hv(60)
+    v_ll_bot = hv(120)
+    v_left = hv(180)
+    poly = [
+        v_ul_top,
+        v_ur_top,
+        ext(v_ur_top, -30),
+        ext(v_right, -30),
+        v_right,
+        v_lr_bot,
+        ext(v_lr_bot, 90),
+        ext(v_ll_bot, 90),
+        v_ll_bot,
+        v_left,
+        ext(v_left, -150),
+        ext(v_ul_top, -150),
+    ]
+    pts = " ".join(f"{x:.2f},{y:.2f}" for x, y in poly)
+    return "\n".join(
+        [
+            f'    <polygon points="{pts}" fill="{FF_NAVAID_GRAY}" stroke="{FF_BLACK}" stroke-width="1.35" stroke-linejoin="miter"/>',
+            ff_hollow_dot(cx, cy, 2.0, sw=1.05),
+        ]
+    )
+
+
+def ff_triangle_pts(cx: float, cy: float, r: float) -> str:
+    p1 = (cx, cy - r)
+    p2 = (cx + r * 0.92, cy + r * 0.72)
+    p3 = (cx - r * 0.92, cy + r * 0.72)
+    return " ".join(f"{x:.2f},{y:.2f}" for x, y in (p1, p2, p3))
+
+
+def ff_star4(
+    cx: float,
+    cy: float,
+    r_out: float,
+    r_in: float,
+    fill: str,
+    stroke: str = "none",
+    sw: float = 1.2,
+) -> str:
+    pts: list[str] = []
+    for i in range(8):
+        ang = math.radians(-90 + i * 45)
+        r = r_out if i % 2 == 0 else r_in
+        pts.append(f"{cx + r * math.cos(ang):.2f},{cy + r * math.sin(ang):.2f}")
+    if stroke == "none":
+        return f'    <polygon points="{" ".join(pts)}" fill="{fill}"/>'
+    return (
+        f'    <polygon points="{" ".join(pts)}" fill="{fill}" stroke="{stroke}" '
+        f'stroke-width="{sw:g}" stroke-linejoin="miter"/>'
+    )
+
+
+def ff_airspace_stack(cx: float, cy: float, top_lbl: str, bot_lbl: str, color: str) -> str:
+    w, h = 24.0, 21.0
+    x, y = cx - w / 2, cy - h / 2
+    return "\n".join(
+        [
+            f'    <rect x="{x:.1f}" y="{y:.1f}" width="{w:g}" height="{h:g}" rx="2.4" fill="#ffffff" stroke="{color}" stroke-width="1.15"/>',
+            txt(cx, cy - 1.8, top_lbl, color, size=7.6, weight="700"),
+            f'    <line x1="{x + 3.5:.1f}" y1="{cy:g}" x2="{x + w - 3.5:.1f}" y2="{cy:g}" stroke="{color}" stroke-width="0.95"/>',
+            txt(cx, cy + 7.6, bot_lbl, color, size=7.0, weight="700"),
+        ]
+    )
+
+
+def ff_obstacle_chevron(cx: float, cy: float, color: str) -> str:
+    return "\n".join(
+        [
+            f'    <path d="M{cx - 5.8:.1f} {cy + 6.2:.1f} L{cx:g} {cy - 6.2:.1f} L{cx + 5.8:.1f} {cy + 6.2:.1f}" '
+            f'fill="none" stroke="{color}" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="miter"/>',
+            f'    <circle cx="{cx:g}" cy="{cy + 4.8:.1f}" r="1.35" fill="{color}"/>',
+        ]
+    )
+
+
+# ---------------------------------------------------------------------------
 # Builders by Section (1 through 8)
 # ---------------------------------------------------------------------------
 
@@ -831,6 +1075,114 @@ def build_section_1_airports() -> dict[str, str]:
                 txt(46, 19.2, "Pvt", FAA_BROWN, size=9.2, weight="700"),
             ]
         ),
+    )
+
+    # ForeFlight Digital airports (Aeronautical Map)
+    svgs["ff-apt-civil.svg"] = card_ff_light(
+        64,
+        32,
+        "\n".join(
+            [
+                ff_apt_circle(18, 16, 7.2, FF_BLUE, ticks=True, dot=True),
+                ff_apt_circle(46, 16, 7.2, FF_MAGENTA, ticks=True, dot=True),
+            ]
+        ),
+    )
+
+    svgs["ff-apt-military.svg"] = card_ff_light(
+        64,
+        32,
+        "\n".join(
+            [
+                ff_apt_circle(18, 16, 8.4, FF_BLUE, letter="M", letter_size=9.6),
+                ff_apt_circle(46, 16, 8.4, FF_MAGENTA, letter="M", letter_size=9.6),
+            ]
+        ),
+    )
+
+    svgs["ff-apt-seaplane.svg"] = card_ff_light(
+        64,
+        32,
+        "\n".join(
+            [
+                ff_apt_circle(18, 16, 7.8, FF_BLUE, ticks=True, anchor=True),
+                ff_apt_circle(46, 16, 7.8, FF_MAGENTA, ticks=True, anchor=True),
+            ]
+        ),
+    )
+
+    # Helipad: Light (white circle, black outline, black H) + cyan square H pad | Dark (white circle, cyan outline, cyan H)
+    ff_heli_w, ff_heli_h = 88, 32
+    ff_heli_split = 58
+    ff_heli_clip = (
+        f'    <clipPath id="clip-card">'
+        f'<rect x="1" y="1" width="{ff_heli_w - 2}" height="{ff_heli_h - 2}" rx="3.5"/></clipPath>'
+    )
+    ff_heli_inner = "\n".join(
+        [
+            f'    <rect x="0" y="0" width="{ff_heli_split}" height="{ff_heli_h}" fill="{FF_LIGHT_BG}"/>',
+            f'    <rect x="{ff_heli_split}" y="0" width="{ff_heli_w - ff_heli_split}" height="{ff_heli_h}" fill="{FF_DARK_BG}"/>',
+            f'    <line x1="{ff_heli_split}" y1="0" x2="{ff_heli_split}" y2="{ff_heli_h}" stroke="{FF_LIGHT_BORDER}" stroke-width="1"/>',
+            # Light circle H
+            f'    <circle cx="16" cy="16" r="8.2" fill="#ffffff" stroke="{FF_BLACK}" stroke-width="1.45"/>',
+            txt(16, 19.6, "H", FF_BLACK, size=10.2, weight="700"),
+            # Cyan square H helipad
+            f'    <rect x="34.5" y="8" width="16" height="16" rx="1.6" fill="{FF_CYAN}" stroke="{FF_BLACK}" stroke-width="1.35"/>',
+            txt(42.5, 19.6, "H", FF_BLACK, size=10.0, weight="700"),
+            # Dark circle H (white circle, cyan outline, cyan H)
+            f'    <circle cx="73" cy="16" r="8.2" fill="#ffffff" stroke="{FF_CYAN}" stroke-width="1.75"/>',
+            txt(73, 19.6, "H", FF_CYAN_DEEP, size=10.2, weight="700"),
+        ]
+    )
+    ff_heli_border = (
+        f'  <rect x="0.5" y="0.5" width="{ff_heli_w - 1}" height="{ff_heli_h - 1}" rx="4" '
+        f'fill="none" stroke="{FF_LIGHT_BORDER}" stroke-width="1"/>'
+    )
+    svgs["ff-apt-helipad.svg"] = svg_doc(
+        ff_heli_w,
+        ff_heli_h,
+        f'  <g clip-path="url(#clip-card)">\n{ff_heli_inner}\n  </g>\n{ff_heli_border}',
+        ff_heli_clip,
+    )
+
+    svgs["ff-apt-private.svg"] = card_ff_light(
+        64,
+        32,
+        "\n".join(
+            [
+                ff_apt_circle(18, 16, 8.4, FF_BLUE, letter="R", letter_size=9.8),
+                ff_apt_circle(46, 16, 8.4, FF_MAGENTA, letter="R", letter_size=9.8),
+            ]
+        ),
+    )
+
+    svgs["ff-apt-ultralight.svg"] = card_ff_light(
+        40,
+        32,
+        ff_apt_circle(20, 16, 8.6, FF_MAGENTA, letter="UL", letter_size=7.8),
+    )
+
+    svgs["ff-apt-gliderport.svg"] = card_ff_light(
+        64,
+        32,
+        "\n".join(
+            [
+                ff_apt_circle(18, 16, 8.6, FF_MAGENTA, letter="G", letter_size=9.6),
+                ff_apt_circle(46, 16, 8.6, FF_MAGENTA, letter="HG", letter_size=7.6),
+            ]
+        ),
+    )
+
+    svgs["ff-apt-balloonport.svg"] = card_ff_light(
+        40,
+        32,
+        ff_apt_circle(20, 16, 8.6, FF_MAGENTA, letter="B", letter_size=9.8),
+    )
+
+    svgs["ff-apt-beacon.svg"] = card_ff_light(
+        40,
+        32,
+        ff_star5_filled(20, 16.5, 9.4, 3.8, FF_BLUE),
     )
 
     return svgs
@@ -1252,6 +1604,143 @@ def build_section_2_diagrams() -> dict[str, str]:
     for t in ("none", "bsc", "npi", "pir"):
         svgs[f"oac-rwy-tier-{t}.svg"] = rwy_tier_svg(t)
 
+    # ForeFlight Digital — Enhanced Airport Diagrams (v18.6)
+    svgs["ff-diag-windsock.svg"] = card_ff_light(
+        40,
+        32,
+        f'    <circle cx="20" cy="16" r="7.2" fill="{FF_CYAN}" stroke="{FF_BLACK}" stroke-width="1.45"/>',
+    )
+
+    ff_twr_rays: list[str] = []
+    for deg in (-145, -115, -90, -65, -35):
+        rad = math.radians(deg)
+        x1, y1 = 46 + 2.6 * math.cos(rad), 11.5 + 2.6 * math.sin(rad)
+        x2, y2 = 46 + 6.0 * math.cos(rad), 11.5 + 6.0 * math.sin(rad)
+        ff_twr_rays.append(
+            f'    <line x1="{x1:.2f}" y1="{y1:.2f}" x2="{x2:.2f}" y2="{y2:.2f}" '
+            f'stroke="{FF_BLACK}" stroke-width="1.15" stroke-linecap="round"/>'
+        )
+    svgs["ff-diag-atc-tower.svg"] = card_ff_light(
+        64,
+        32,
+        "\n".join(
+            [
+                # Unlit ATC tower: white square, black border, black T
+                f'    <rect x="11" y="9" width="14" height="14" fill="#ffffff" stroke="{FF_BLACK}" stroke-width="1.4"/>',
+                txt(18, 19.6, "T", FF_BLACK, size=10.2, weight="700"),
+                # Lit ATC tower: antenna/rays above white square T
+                f'    <line x1="46" y1="11.5" x2="46" y2="14" stroke="{FF_BLACK}" stroke-width="1.35"/>',
+                *ff_twr_rays,
+                f'    <rect x="39" y="14" width="14" height="14" fill="#ffffff" stroke="{FF_BLACK}" stroke-width="1.4"/>',
+                txt(46, 24.6, "T", FF_BLACK, size=10.2, weight="700"),
+            ]
+        ),
+    )
+
+    # Aprons & Taxiways: light-gray aprons + medium-gray taxiways + dark-gray building footprints
+    svgs["ff-surf-aprons.svg"] = card_ff_light(
+        72,
+        28,
+        "\n".join(
+            [
+                f'    <rect x="6" y="5" width="32" height="18" fill="{FF_APRON}" stroke="#b8c2ce" stroke-width="0.8"/>',
+                f'    <rect x="38" y="11" width="28" height="7" fill="{FF_TAXIWAY_LIGHT}" stroke="#8792a1" stroke-width="0.8"/>',
+                f'    <rect x="9" y="7.5" width="13" height="8" fill="{FF_BUILDING}" stroke="#3f4754" stroke-width="0.8"/>',
+                f'    <rect x="24" y="7.5" width="8" height="5.5" fill="{FF_BUILDING}" stroke="#3f4754" stroke-width="0.8"/>',
+            ]
+        ),
+    )
+
+    # Helipads: cyan square, black border, black H
+    svgs["ff-surf-helipads.svg"] = card_ff_light(
+        72,
+        28,
+        "\n".join(
+            [
+                f'    <rect x="27" y="5" width="18" height="18" rx="1.6" fill="{FF_CYAN}" stroke="{FF_BLACK}" stroke-width="1.4"/>',
+                txt(36, 17.8, "H", FF_BLACK, size=11.0, weight="700"),
+            ]
+        ),
+    )
+
+    # Runways & Labels: dark charcoal asphalt w/ white threshold, centerline, designator (16R)
+    svgs["ff-surf-runways.svg"] = card_ff_light(
+        72,
+        28,
+        "\n".join(
+            [
+                f'    <rect x="6" y="7" width="60" height="14" fill="{FF_CHARCOAL}" stroke="#1a1e26" stroke-width="0.8"/>',
+                f'    <path d="M9 9.5H15 M9 12.2H15 M9 15.8H15 M9 18.5H15" stroke="#ffffff" stroke-width="1.15"/>',
+                txt(30, 17.2, "16R", "#ffffff", size=8.6, weight="700"),
+                f'    <line x1="45" y1="14" x2="62" y2="14" stroke="#ffffff" stroke-width="1.2" stroke-dasharray="5 3"/>',
+            ]
+        ),
+    )
+
+    # Procedural Runway Markings: white piano keys, dashed centerline, aiming/TDZ markings
+    svgs["ff-surf-rwy-markings.svg"] = card_ff_light(
+        72,
+        28,
+        "\n".join(
+            [
+                f'    <rect x="4" y="4" width="64" height="20" fill="{FF_CHARCOAL}" stroke="#1a1e26" stroke-width="0.8"/>',
+                f'    <line x1="6" y1="6.2" x2="66" y2="6.2" stroke="#ffffff" stroke-width="0.85" stroke-opacity="0.85"/>',
+                f'    <line x1="6" y1="21.8" x2="66" y2="21.8" stroke="#ffffff" stroke-width="0.85" stroke-opacity="0.85"/>',
+                f'    <path d="M7.5 8.5H14.5 M7.5 11.2H14.5 M7.5 16.8H14.5 M7.5 19.5H14.5" stroke="#ffffff" stroke-width="1.35"/>',
+                f'    <path d="M20 8.8H26 M20 10.8H26 M20 17.2H26 M20 19.2H26" stroke="#ffffff" stroke-width="1.15"/>',
+                f'    <rect x="32" y="8.4" width="11" height="3.2" fill="#ffffff"/>',
+                f'    <rect x="32" y="16.4" width="11" height="3.2" fill="#ffffff"/>',
+                f'    <path d="M49 9.2H54.5 M49 18.8H54.5" stroke="#ffffff" stroke-width="1.2"/>',
+                f'    <line x1="18" y1="14" x2="65" y2="14" stroke="#ffffff" stroke-width="1.25" stroke-dasharray="5.5 3.5"/>',
+            ]
+        ),
+    )
+
+    # Taxiway Centerlines & Pills: solid yellow centerlines + dark-charcoal rounded pills w/ bold yellow text (A, A1)
+    svgs["ff-surf-twy-centerlines.svg"] = card_ff_light(
+        72,
+        28,
+        "\n".join(
+            [
+                f'    <rect x="5" y="6" width="62" height="16" fill="{FF_TAXIWAY}" stroke="#5f6978" stroke-width="0.8"/>',
+                f'    <line x1="7" y1="14" x2="65" y2="14" stroke="{FF_YELLOW_BRIGHT}" stroke-width="1.6"/>',
+                f'    <rect x="13" y="8" width="14" height="12" rx="3" fill="{FF_CHARCOAL}" stroke="#11141a" stroke-width="0.9"/>',
+                txt(20, 17.0, "A", FF_YELLOW, size=8.6, weight="700"),
+                f'    <rect x="38" y="8" width="20" height="12" rx="3" fill="{FF_CHARCOAL}" stroke="#11141a" stroke-width="0.9"/>',
+                txt(48, 17.0, "A1", FF_YELLOW, size=8.4, weight="700"),
+            ]
+        ),
+    )
+
+    # Hold-Short Lines: yellow 2-solid + 2-dashed bars + yellow surface-painted IDs
+    svgs["ff-surf-hold-short.svg"] = card_ff_light(
+        72,
+        28,
+        "\n".join(
+            [
+                f'    <rect x="5" y="5" width="62" height="18" fill="#6b7584" stroke="#515a68" stroke-width="0.8"/>',
+                f'    <line x1="9" y1="9.6" x2="39" y2="9.6" stroke="{FF_YELLOW_BRIGHT}" stroke-width="1.35" stroke-dasharray="4.2 2.4"/>',
+                f'    <line x1="9" y1="12.3" x2="39" y2="12.3" stroke="{FF_YELLOW_BRIGHT}" stroke-width="1.35" stroke-dasharray="4.2 2.4"/>',
+                f'    <line x1="9" y1="15.3" x2="39" y2="15.3" stroke="{FF_YELLOW_BRIGHT}" stroke-width="1.35"/>',
+                f'    <line x1="9" y1="18.0" x2="39" y2="18.0" stroke="{FF_YELLOW_BRIGHT}" stroke-width="1.35"/>',
+                txt(53.5, 17.0, "16R", FF_YELLOW_BRIGHT, size=8.4, weight="700"),
+            ]
+        ),
+    )
+
+    # Hot Spots: translucent orange fill w/ solid orange outline
+    svgs["ff-surf-hotspots.svg"] = card_ff_light(
+        72,
+        28,
+        "\n".join(
+            [
+                f'    <rect x="6" y="10.5" width="60" height="7" fill="{FF_APRON}"/>',
+                f'    <rect x="32.5" y="3" width="7" height="22" fill="{FF_APRON}"/>',
+                f'    <ellipse cx="36" cy="14" rx="20" ry="9.5" fill="{FF_ORANGE}" fill-opacity="0.26" stroke="{FF_ORANGE}" stroke-width="1.8"/>',
+            ]
+        ),
+    )
+
     return svgs
 
 
@@ -1570,6 +2059,87 @@ def build_section_3_airspace() -> dict[str, str]:
         ),
     )
 
+    # ForeFlight Digital airspaces
+    svgs["ff-airspace-b.svg"] = card_ff_light(
+        72,
+        32,
+        "\n".join(
+            [
+                f'    <path d="M5 30 A52 26 0 0 1 39 7.5" fill="none" stroke="{FF_BLUE}" stroke-width="2.5"/>',
+                f'    <path d="M5 30 A24 19 0 0 1 28 16" fill="none" stroke="{FF_BLUE}" stroke-width="1.6"/>',
+                ff_airspace_stack(53.5, 16, "110", "SFC", FF_BLUE),
+            ]
+        ),
+    )
+
+    svgs["ff-airspace-c.svg"] = card_ff_light(
+        72,
+        32,
+        "\n".join(
+            [
+                f'    <path d="M5 30 A52 26 0 0 1 39 7.5" fill="none" stroke="{FF_MAGENTA}" stroke-width="1.95"/>',
+                f'    <path d="M5 30 A24 19 0 0 1 28 16" fill="none" stroke="{FF_MAGENTA}" stroke-width="1.4"/>',
+                ff_airspace_stack(53.5, 16, "45", "SFC", FF_MAGENTA),
+            ]
+        ),
+    )
+
+    svgs["ff-airspace-d.svg"] = card_ff_light(
+        72,
+        32,
+        "\n".join(
+            [
+                f'    <rect x="7" y="5.5" width="58" height="21" rx="10.5" fill="none" stroke="{FF_BLUE}" stroke-width="1.6" stroke-dasharray="4.5 3"/>',
+                f'    <rect x="24" y="10" width="24" height="12" rx="2" fill="#ffffff"/>',
+                txt(36, 19.2, "[45]", FF_BLUE, size=8.8, weight="700"),
+            ]
+        ),
+    )
+
+    svgs["ff-airspace-sua.svg"] = card_ff_light(
+        72,
+        32,
+        "\n".join(
+            [
+                # P/R: orange border + orange diagonal hatch
+                faa_hatch_line(7, 65, 4.8, FF_ORANGE, down=True, h=4.2),
+                # W: blue border + blue diagonal hatch
+                faa_hatch_line(7, 65, 13.8, FF_BLUE, down=True, h=4.2),
+                # A/MOA: magenta border + magenta diagonal hatch
+                faa_hatch_line(7, 65, 22.8, FF_MAGENTA, down=True, h=4.2),
+            ]
+        ),
+    )
+
+    svgs["ff-airspace-trsa.svg"] = card_ff_light(
+        72,
+        32,
+        "\n".join(
+            [
+                f'    <path d="M5 30 A56 26 0 0 1 67 8" fill="none" stroke="{FF_GRAY_LINE}" stroke-width="2.0"/>',
+                f'    <path d="M5 30 A26 20 0 0 1 32 14" fill="none" stroke="{FF_GRAY_LINE}" stroke-width="1.5"/>',
+            ]
+        ),
+    )
+
+    svgs["ff-airspace-e.svg"] = card_ff_light(
+        72,
+        32,
+        f'    <line x1="7" y1="16" x2="65" y2="16" stroke="{FF_MAGENTA}" stroke-width="1.75" stroke-dasharray="6 4"/>',
+    )
+
+    svgs["ff-airspace-pja.svg"] = card_ff_light(
+        72,
+        32,
+        f'    <circle cx="36" cy="16" r="10.8" fill="none" stroke="{FF_OLIVE}" stroke-width="1.75" stroke-dasharray="4.2 2.8"/>',
+    )
+
+    svgs["ff-airspace-mode-c.svg"] = card_ff_light(
+        72,
+        32,
+        f'    <circle cx="36" cy="16" r="11.2" fill="none" stroke="{FF_MAGENTA}" stroke-width="1.2"/>',
+    )
+
     return svgs
 
 
@@ -1628,6 +2198,27 @@ def build_section_4_airways() -> dict[str, str]:
         ),
     )
     svgs["ifr-airway-low.svg"] = ifr_airway_pair("T257", "V25")
+
+    def ff_airway_pair(top_id: str, bot_id: str) -> str:
+        return card_ff_light(
+            76,
+            32,
+            "\n".join(
+                [
+                    # Blue RNAV Q/T solid line + solid blue rounded pill w/ white text
+                    f'    <line x1="6" y1="9" x2="70" y2="9" stroke="{FF_BLUE}" stroke-width="1.75"/>',
+                    f'    <rect x="22.5" y="3.2" width="31" height="11.6" rx="5.5" fill="{FF_BLUE}"/>',
+                    txt(38, 11.7, top_id, "#ffffff", size=7.6, weight="700"),
+                    # Dark gray/black J/V solid line + solid black rounded pill w/ white text
+                    f'    <line x1="6" y1="23" x2="70" y2="23" stroke="{FF_CHARCOAL}" stroke-width="1.75"/>',
+                    f'    <rect x="22.5" y="17.2" width="31" height="11.6" rx="5.5" fill="{FF_BLACK}"/>',
+                    txt(38, 25.7, bot_id, "#ffffff", size=7.6, weight="700"),
+                ]
+            ),
+        )
+
+    svgs["ff-airway-high.svg"] = ff_airway_pair("Q120", "J120")
+    svgs["ff-airway-low.svg"] = ff_airway_pair("T344", "V553")
 
     return svgs
 
@@ -1871,6 +2462,117 @@ def build_section_5_navaids() -> dict[str, str]:
         ),
     )
 
+    # ForeFlight Digital NAVAIDs & Waypoints
+    svgs["ff-nav-vor.svg"] = card_ff_light(38, 32, ff_hex_navaid(19, 16, 9.0))
+    svgs["ff-nav-vortac.svg"] = card_ff_light(38, 32, ff_vortac_navaid(19, 16.5, 7.6))
+    svgs["ff-nav-vordme.svg"] = card_ff_light(
+        38,
+        32,
+        "\n".join(
+            [
+                f'    <rect x="10.4" y="7.4" width="17.2" height="17.2" fill="#ffffff" stroke="{FF_BLACK}" stroke-width="1.35"/>',
+                ff_hex_navaid(19, 16, 8.0, sw=1.2),
+            ]
+        ),
+    )
+    svgs["ff-nav-dme.svg"] = card_ff_light(
+        38,
+        32,
+        "\n".join(
+            [
+                f'    <rect x="11" y="8" width="16" height="16" fill="{FF_NAVAID_GRAY}" stroke="{FF_BLACK}" stroke-width="1.4"/>',
+                f'    <rect x="16.2" y="13.2" width="5.6" height="5.6" fill="#ffffff" stroke="{FF_BLACK}" stroke-width="1.15"/>',
+            ]
+        ),
+    )
+    svgs["ff-nav-ndb.svg"] = card_ff_light(
+        38,
+        32,
+        "\n".join(
+            [
+                f'    <circle cx="19" cy="16" r="8.5" fill="{FF_NAVAID_GRAY}" stroke="{FF_BLACK}" stroke-width="1.4"/>',
+                ff_hollow_dot(19, 16, 2.1, sw=1.1),
+            ]
+        ),
+    )
+    svgs["ff-nav-ndb-dme.svg"] = card_ff_light(
+        38,
+        32,
+        "\n".join(
+            [
+                f'    <rect x="10.4" y="7.4" width="17.2" height="17.2" fill="#ffffff" stroke="{FF_BLACK}" stroke-width="1.35"/>',
+                f'    <circle cx="19" cy="16" r="7.2" fill="{FF_NAVAID_GRAY}" stroke="{FF_BLACK}" stroke-width="1.2"/>',
+                ff_hollow_dot(19, 16, 1.85, sw=1.05),
+            ]
+        ),
+    )
+    svgs["ff-nav-compass-rose.svg"] = card_ff_light(
+        38,
+        32,
+        faa_compass_rose(19, 17, 10.6, FF_BLUE, north_arrow=True),
+    )
+
+    # Compulsory fix: black-filled triangle w/ cyan halo
+    comp_pts = ff_triangle_pts(19, 16.8, 7.6)
+    svgs["ff-fix-compulsory.svg"] = card_ff_light(
+        38,
+        32,
+        "\n".join(
+            [
+                f'    <polygon points="{comp_pts}" fill="{FF_CYAN}" stroke="{FF_CYAN}" stroke-width="4.4" stroke-linejoin="round"/>',
+                f'    <polygon points="{comp_pts}" fill="{FF_BLACK}"/>',
+            ]
+        ),
+    )
+
+    # Non-compulsory fix: cyan-filled triangle w/ black outline
+    noncomp_pts = ff_triangle_pts(19, 16.8, 7.8)
+    svgs["ff-fix-non-compulsory.svg"] = card_ff_light(
+        38,
+        32,
+        f'    <polygon points="{noncomp_pts}" fill="{FF_CYAN}" stroke="{FF_BLACK}" stroke-width="1.5" stroke-linejoin="miter"/>',
+    )
+
+    # IFR RNAV waypoint: cyan 4-point star (no black outline = comp., black outline = non-comp.)
+    svgs["ff-wpt-rnav-open.svg"] = card_ff_light(
+        64,
+        32,
+        "\n".join(
+            [
+                ff_star4(18, 16, 9.4, 3.0, fill=FF_CYAN_STAR, stroke="none"),
+                ff_star4(46, 16, 9.2, 2.9, fill=FF_CYAN, stroke=FF_BLACK, sw=1.25),
+            ]
+        ),
+    )
+
+    # VFR waypoint (VP*): cyan/green triangle in segmented circle (filled black = comp.)
+    vfr_tri_l = ff_triangle_pts(18, 16.6, 5.4)
+    vfr_tri_r = ff_triangle_pts(46, 16.6, 5.4)
+    svgs["ff-wpt-rnav-solid.svg"] = card_ff_light(
+        64,
+        32,
+        "\n".join(
+            [
+                f'    <circle cx="18" cy="16" r="9.4" fill="none" stroke="{FF_TEAL}" stroke-width="1.45" stroke-dasharray="10 4.8" stroke-dashoffset="2"/>',
+                f'    <polygon points="{vfr_tri_l}" fill="{FF_TEAL}" stroke="{FF_BLACK}" stroke-width="0.9" stroke-linejoin="miter"/>',
+                f'    <circle cx="46" cy="16" r="9.4" fill="none" stroke="{FF_TEAL}" stroke-width="1.45" stroke-dasharray="10 4.8" stroke-dashoffset="2"/>',
+                f'    <polygon points="{vfr_tri_r}" fill="{FF_BLACK}"/>',
+            ]
+        ),
+    )
+
+    # VFR checkpoint: turquoise/green flag icon
+    svgs["ff-wpt-vfr-checkpoint.svg"] = card_ff_light(
+        40,
+        32,
+        "\n".join(
+            [
+                f'    <line x1="13" y1="6.5" x2="13" y2="25.5" stroke="{FF_TEAL}" stroke-width="1.8" stroke-linecap="round"/>',
+                f'    <polygon points="13.5,7 29.5,11.8 13.5,16.6" fill="{FF_TEAL}" stroke="{FF_BLACK}" stroke-width="0.85" stroke-linejoin="round"/>',
+            ]
+        ),
+    )
+
     return svgs
 
 
@@ -1989,6 +2691,47 @@ def build_section_6_vfr() -> dict[str, str]:
         ),
     )
 
+    # ForeFlight Digital VFR Elements
+    # MTRs (MFB-only toggle): yellow/brown line, yellow label, yellow square/circle/star entry/enroute/exit pts
+    svgs["ff-mtr.svg"] = card_ff_dark(
+        72,
+        28,
+        "\n".join(
+            [
+                f'    <line x1="12" y1="19" x2="60" y2="19" stroke="{FF_MTR_LINE}" stroke-width="1.8"/>',
+                f'    <rect x="9.5" y="16.5" width="5" height="5" fill="{FF_YELLOW}" stroke="#713f12" stroke-width="0.65"/>',
+                f'    <circle cx="36" cy="19" r="2.5" fill="{FF_YELLOW}" stroke="#713f12" stroke-width="0.65"/>',
+                ff_star5_filled(60, 19, 4.1, 1.7, FF_YELLOW),
+                txt(36, 11.2, "VR1251", FF_YELLOW_BRIGHT, size=7.4, weight="700"),
+            ]
+        ),
+    )
+
+    # Mountain Passes: )( opposing-arc saddle + italic name/elev (High-Res Base Map)
+    svgs["ff-pass-mountain.svg"] = card_ff_light(
+        72,
+        28,
+        "\n".join(
+            [
+                f'    <path d="M11.5 7.5 Q16.5 14 11.5 20.5 M21.5 7.5 Q16.5 14 21.5 20.5" fill="none" stroke="{FF_CHARCOAL}" stroke-width="1.7" stroke-linecap="round"/>',
+                txt(46, 12.0, "Donner", FF_CHARCOAL, size=7.4, weight="600", italic=True),
+                txt(46, 21.2, "7088'", FF_CHARCOAL, size=7.4, weight="600", italic=True),
+            ]
+        ),
+    )
+
+    # Power Lines: maroon/dark-red solid line w/ perpendicular ticks
+    svgs["ff-powerlines.svg"] = card_ff_light(
+        72,
+        28,
+        "\n".join(
+            [
+                f'    <line x1="7" y1="14" x2="65" y2="14" stroke="{FF_MAROON}" stroke-width="1.5"/>',
+                f'    <path d="{pylons}" stroke="{FF_MAROON}" stroke-width="1.45"/>',
+            ]
+        ),
+    )
+
     return svgs
 
 
@@ -2091,6 +2834,40 @@ def build_section_7_boundaries() -> dict[str, str]:
         ),
     )
 
+    # ForeFlight Digital Boundaries
+    # ARTCC / FIRs: faint white/light-gray dashed line + blue crenellated sector stamp on #181c24 dark chip
+    svgs["ff-bnd-artcc.svg"] = card_ff_dark(
+        72,
+        32,
+        "\n".join(
+            [
+                f'    <line x1="7" y1="9.5" x2="65" y2="9.5" stroke="#e2e8f0" stroke-opacity="0.72" stroke-width="1.6" stroke-dasharray="6 4"/>',
+                faa_square_wave(7, 65, 22.0, step=6.4, amp=3.0, color=FF_BLUE_DARK_CHIP, sw=1.4),
+            ]
+        ),
+    )
+
+    # Special Rules / ADIZ: DC SFRA shown as red TFR (top) + ADIZ thin magenta line w/ magenta dots (bottom)
+    svgs["ff-bnd-special.svg"] = card_ff_light(
+        72,
+        32,
+        "\n".join(
+            [
+                # Top: red TFR band for DC SFRA
+                f'    <rect x="7" y="3.8" width="58" height="10.6" rx="5.3" fill="{FF_RED}" fill-opacity="0.14" stroke="{FF_RED}" stroke-width="1.3"/>',
+                txt(36, 11.5, "TFR", FF_RED, size=6.8, weight="700"),
+                # Bottom: thin magenta ADIZ line w/ magenta dots
+                f'    <line x1="7" y1="20.2" x2="65" y2="20.2" stroke="{FF_MAGENTA}" stroke-width="1.1"/>',
+                *[
+                    f'    <circle cx="{x:.1f}" cy="{20.2 + dy:.1f}" r="0.9" fill="{FF_MAGENTA}"/>'
+                    for row_idx, dy in enumerate((2.7, 4.9))
+                    for x in [7 + (2.0 if row_idx == 0 else 3.8) + 3.6 * k for k in range(16)]
+                    if x <= 63.5
+                ],
+            ]
+        ),
+    )
+
     return svgs
 
 
@@ -2147,6 +2924,37 @@ def build_section_8_obstacles_mora() -> dict[str, str]:
                 f'    <rect x="6" y="4" width="56" height="28" fill="none" stroke="{FAA_BROWN_25}" stroke-width="0.9" stroke-opacity="0.6"/>',
                 txt(30.5, 24.0, "13", FAA_BROWN_25, size=14.5, weight="800"),
                 txt(42.5, 16.5, "5", FAA_BROWN_25, size=9.2, weight="800"),
+            ]
+        ),
+    )
+
+    # ForeFlight Digital Obstacles (Hazard Advisor white/amber/red open tower chevrons on dark chip)
+    svgs["ff-obs-hazard.svg"] = card_ff_dark(
+        76,
+        28,
+        "\n".join(
+            [
+                ff_obstacle_chevron(16, 14, "#f8fafc"),
+                ff_obstacle_chevron(38, 14, FF_AMBER),
+                ff_obstacle_chevron(60, 14, FF_RED_BRIGHT),
+            ]
+        ),
+    )
+
+    # ForeFlight Digital Grid MORA: 1° x 1° thin green grid; <10k green, >=10k red split digits (8₂, 11₉)
+    svgs["ff-grid-mora.svg"] = card_ff_light(
+        76,
+        36,
+        "\n".join(
+            [
+                # Left 1°x1° green quad (< 10k ft -> green split digits 8₂)
+                f'    <rect x="4" y="4" width="34" height="28" fill="none" stroke="{FF_GREEN_GRID}" stroke-width="0.95" stroke-opacity="0.72"/>',
+                txt(18.5, 22.8, "8", FF_GREEN, size=13.8, weight="700"),
+                txt(25.2, 25.6, "2", FF_GREEN, size=8.4, weight="700"),
+                # Right 1°x1° green quad (>= 10k ft -> red split digits 11₉)
+                f'    <rect x="38" y="4" width="34" height="28" fill="none" stroke="{FF_GREEN_GRID}" stroke-width="0.95" stroke-opacity="0.72"/>',
+                txt(52.0, 22.8, "11", FF_RED, size=13.5, weight="700"),
+                txt(62.8, 25.6, "9", FF_RED, size=8.4, weight="700"),
             ]
         ),
     )

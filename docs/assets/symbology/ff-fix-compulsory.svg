@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="38" height="32" viewBox="0 0 38 32" fill="none">
+  <defs>
+    <clipPath id="clip-card"><rect x="1" y="1" width="36" height="30" rx="3.5"/></clipPath>
+  </defs>
+  <rect x="0.5" y="0.5" width="37" height="31" rx="4" fill="#f8fafc"/>
+  <g clip-path="url(#clip-card)">
+    <polygon points="19.00,9.20 25.99,22.27 12.01,22.27" fill="#00c8e8" stroke="#00c8e8" stroke-width="4.4" stroke-linejoin="round"/>
+    <polygon points="19.00,9.20 25.99,22.27 12.01,22.27" fill="#111827"/>
+  </g>
+  <rect x="0.5" y="0.5" width="37" height="31" rx="4" fill="none" stroke="#cbd5e1" stroke-width="1"/>
+</svg>
