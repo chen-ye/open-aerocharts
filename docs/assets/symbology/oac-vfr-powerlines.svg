@@ -4,7 +4,8 @@
   </defs>
   <rect x="0.5" y="0.5" width="71" height="27" rx="4" fill="#141821"/>
   <g clip-path="url(#clip-card)">
-    <line x1="7" y1="14" x2="65" y2="14" stroke="#ad7f58" stroke-width="1.8" stroke-dasharray="5.5 3.8"/>
+    <line x1="7" y1="14" x2="65" y2="14" stroke="#ad7f58" stroke-width="1.45"/>
+    <path d="M16 9.5 V18.5 M30 9.5 V18.5 M44 9.5 V18.5 M58 9.5 V18.5" stroke="#ad7f58" stroke-width="1.45" stroke-linecap="round"/>
   </g>
   <rect x="0.5" y="0.5" width="71" height="27" rx="4" fill="none" stroke="#303848" stroke-width="1"/>
 </svg>

@@ -4,8 +4,32 @@
   </defs>
   <rect x="0.5" y="0.5" width="71" height="27" rx="4" fill="#141821"/>
   <g clip-path="url(#clip-card)">
-    <line x1="7" y1="16.5" x2="65" y2="16.5" stroke="#f76b15" stroke-width="6.5" stroke-opacity="0.22"/>
-    <line x1="7" y1="12.5" x2="65" y2="12.5" stroke="#f76b15" stroke-width="1.8" stroke-dasharray="7 2.5 2 2.5"/>
+    <line x1="7" y1="10.5" x2="65" y2="10.5" stroke="#f76b15" stroke-width="1.5"/>
+    <circle cx="9.4" cy="13.7" r="1.0" fill="#f76b15" fill-opacity="0.8"/>
+    <circle cx="13.8" cy="13.7" r="1.0" fill="#f76b15" fill-opacity="0.8"/>
+    <circle cx="18.2" cy="13.7" r="1.0" fill="#f76b15" fill-opacity="0.8"/>
+    <circle cx="22.6" cy="13.7" r="1.0" fill="#f76b15" fill-opacity="0.8"/>
+    <circle cx="27.0" cy="13.7" r="1.0" fill="#f76b15" fill-opacity="0.8"/>
+    <circle cx="31.4" cy="13.7" r="1.0" fill="#f76b15" fill-opacity="0.8"/>
+    <circle cx="35.8" cy="13.7" r="1.0" fill="#f76b15" fill-opacity="0.8"/>
+    <circle cx="40.2" cy="13.7" r="1.0" fill="#f76b15" fill-opacity="0.8"/>
+    <circle cx="44.6" cy="13.7" r="1.0" fill="#f76b15" fill-opacity="0.8"/>
+    <circle cx="49.0" cy="13.7" r="1.0" fill="#f76b15" fill-opacity="0.8"/>
+    <circle cx="53.4" cy="13.7" r="1.0" fill="#f76b15" fill-opacity="0.8"/>
+    <circle cx="57.8" cy="13.7" r="1.0" fill="#f76b15" fill-opacity="0.8"/>
+    <circle cx="62.2" cy="13.7" r="1.0" fill="#f76b15" fill-opacity="0.8"/>
+    <circle cx="11.6" cy="16.7" r="1.0" fill="#f76b15" fill-opacity="0.8"/>
+    <circle cx="16.0" cy="16.7" r="1.0" fill="#f76b15" fill-opacity="0.8"/>
+    <circle cx="20.4" cy="16.7" r="1.0" fill="#f76b15" fill-opacity="0.8"/>
+    <circle cx="24.8" cy="16.7" r="1.0" fill="#f76b15" fill-opacity="0.8"/>
+    <circle cx="29.2" cy="16.7" r="1.0" fill="#f76b15" fill-opacity="0.8"/>
+    <circle cx="33.6" cy="16.7" r="1.0" fill="#f76b15" fill-opacity="0.8"/>
+    <circle cx="38.0" cy="16.7" r="1.0" fill="#f76b15" fill-opacity="0.8"/>
+    <circle cx="42.4" cy="16.7" r="1.0" fill="#f76b15" fill-opacity="0.8"/>
+    <circle cx="46.8" cy="16.7" r="1.0" fill="#f76b15" fill-opacity="0.8"/>
+    <circle cx="51.2" cy="16.7" r="1.0" fill="#f76b15" fill-opacity="0.8"/>
+    <circle cx="55.6" cy="16.7" r="1.0" fill="#f76b15" fill-opacity="0.8"/>
+    <circle cx="60.0" cy="16.7" r="1.0" fill="#f76b15" fill-opacity="0.8"/>
   </g>
   <rect x="0.5" y="0.5" width="71" height="27" rx="4" fill="none" stroke="#303848" stroke-width="1"/>
 </svg>

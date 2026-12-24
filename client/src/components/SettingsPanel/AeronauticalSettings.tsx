@@ -161,6 +161,84 @@ const LineSwatch = ({
 	</svg>
 );
 
+const PowerlineSwatch = ({ color }: { color: string }) => (
+	<svg
+		width="22"
+		height="14"
+		viewBox="0 0 22 14"
+		aria-hidden="true"
+		style={{ display: "block", flexShrink: 0 }}
+	>
+		<line x1="1" y1="7" x2="21" y2="7" stroke={color} strokeWidth={1.5} />
+		<path
+			d="M5 3.5V10.5 M11 3.5V10.5 M17 3.5V10.5"
+			stroke={color}
+			strokeWidth={1.4}
+			strokeLinecap="round"
+		/>
+	</svg>
+);
+
+const ArtccSwatch = ({ color }: { color: string }) => (
+	<svg
+		width="22"
+		height="14"
+		viewBox="0 0 22 14"
+		aria-hidden="true"
+		style={{ display: "block", flexShrink: 0 }}
+	>
+		<path
+			d="M1 2.8 H5 V6.4 H11 V2.8 H17 V6.4 H21"
+			fill="none"
+			stroke={color}
+			strokeWidth={1.3}
+			strokeLinejoin="miter"
+		/>
+		<line
+			x1="1"
+			y1="11.2"
+			x2="21"
+			y2="11.2"
+			stroke={color}
+			strokeWidth={1.15}
+			strokeDasharray="5.5 3"
+			strokeOpacity={0.75}
+		/>
+	</svg>
+);
+
+const SpecialRulesSwatch = ({ color }: { color: string }) => (
+	<svg
+		width="22"
+		height="14"
+		viewBox="0 0 22 14"
+		aria-hidden="true"
+		style={{ display: "block", flexShrink: 0 }}
+	>
+		<line x1="1" y1="4.4" x2="21" y2="4.4" stroke={color} strokeWidth={1.5} />
+		{[3, 8, 13, 18].map((cx) => (
+			<circle
+				key={`r1-${cx}`}
+				cx={cx}
+				cy={7.8}
+				r={0.95}
+				fill={color}
+				fillOpacity={0.82}
+			/>
+		))}
+		{[5.5, 10.5, 15.5, 20].map((cx) => (
+			<circle
+				key={`r2-${cx}`}
+				cx={cx}
+				cy={10.8}
+				r={0.95}
+				fill={color}
+				fillOpacity={0.82}
+			/>
+		))}
+	</svg>
+);
+
 const WindFarmSwatch = ({ color }: { color: string }) => (
 	<svg
 		width="1em"
@@ -920,7 +998,7 @@ export const AeronauticalSettings: React.FC<AeronauticalSettingsProps> = ({
 							<ToggleRow
 								id="layer-powerlines"
 								label="Power Transmission Lines"
-								legend={<LineSwatch color={brown.brown9} dashArray="4 3" />}
+								legend={<PowerlineSwatch color={brown.brown9} />}
 								checked={layers.powerlines}
 								disabled={!layers.showVfrMaster}
 								onChange={(c: boolean) => updateLayer("powerlines", c)}
@@ -952,12 +1030,7 @@ export const AeronauticalSettings: React.FC<AeronauticalSettingsProps> = ({
 							<ToggleRow
 								id="layer-artcc-firs"
 								label="ARTCC / FIRs"
-								legend={
-									<LineSwatch
-										color="var(--airspace-artcc-color)"
-										dashArray="8 4"
-									/>
-								}
+								legend={<ArtccSwatch color="var(--airspace-artcc-color)" />}
 								checked={layers.artccFirs}
 								disabled={!layers.showArtccMaster}
 								onChange={(c: boolean) => updateLayer("artccFirs", c)}
@@ -979,12 +1052,7 @@ export const AeronauticalSettings: React.FC<AeronauticalSettingsProps> = ({
 								id="layer-special-rules"
 								label="Special Rules / ADIZ"
 								legend={
-									<LineSwatch
-										color="var(--airspace-special-rules-color)"
-										dashArray="6.5 2.5 2 2.5 6.5"
-										strokeWidth={2}
-										innerBand={true}
-									/>
+									<SpecialRulesSwatch color="var(--airspace-special-rules-color)" />
 								}
 								checked={layers.specialRules}
 								disabled={!layers.showArtccMaster}

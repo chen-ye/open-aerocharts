@@ -2673,13 +2673,18 @@ def build_section_6_vfr() -> dict[str, str]:
     )
 
     # 4. Power Transmission Lines
+    pylons = " ".join(f"M{x} 9.5 V18.5" for x in (16, 30, 44, 58))
     svgs["oac-vfr-powerlines.svg"] = card_dark(
         72,
         28,
-        f'    <line x1="7" y1="14" x2="65" y2="14" stroke="{BROWN9}" stroke-width="1.8" stroke-dasharray="5.5 3.8"/>',
+        "\n".join(
+            [
+                f'    <line x1="7" y1="14" x2="65" y2="14" stroke="{BROWN9}" stroke-width="1.45"/>',
+                f'    <path d="{pylons}" stroke="{BROWN9}" stroke-width="1.45" stroke-linecap="round"/>',
+            ]
+        ),
     )
 
-    pylons = " ".join(f"M{x} 9.5 V18.5" for x in (16, 30, 44, 58))
     svgs["vfr-powerlines.svg"] = card_white(
         72,
         28,
@@ -2741,8 +2746,15 @@ def build_section_7_boundaries() -> dict[str, str]:
     # 1. ARTCC / FIRs
     svgs["oac-bnd-artcc.svg"] = card_dark(
         72,
-        28,
-        f'    <line x1="7" y1="14" x2="65" y2="14" stroke="{TEAL9}" stroke-width="1.8" stroke-dasharray="8 4"/>',
+        32,
+        "\n".join(
+            [
+                # Top: subtle teal square-wave (castellated) ARTCC boundary
+                faa_square_wave(7, 65, 9.5, step=7.2, amp=2.4, color=TEAL9, sw=1.25),
+                # Bottom: quiet long-dash teal FIR / OCA / UTA boundary
+                f'    <line x1="7" y1="22.5" x2="65" y2="22.5" stroke="{TEAL9}" stroke-width="1.2" stroke-dasharray="8 4" stroke-opacity="0.72"/>',
+            ]
+        ),
     )
 
     svgs["vfr-bnd-artcc.svg"] = card_white(
@@ -2802,8 +2814,13 @@ def build_section_7_boundaries() -> dict[str, str]:
         28,
         "\n".join(
             [
-                f'    <line x1="7" y1="16.5" x2="65" y2="16.5" stroke="{ORANGE9}" stroke-width="6.5" stroke-opacity="0.22"/>',
-                f'    <line x1="7" y1="12.5" x2="65" y2="12.5" stroke="{ORANGE9}" stroke-width="1.8" stroke-dasharray="7 2.5 2 2.5"/>',
+                f'    <line x1="7" y1="10.5" x2="65" y2="10.5" stroke="{ORANGE9}" stroke-width="1.5"/>',
+                *[
+                    f'    <circle cx="{x:.1f}" cy="{10.5 + dy:.1f}" r="1.0" fill="{ORANGE9}" fill-opacity="0.8"/>'
+                    for row_idx, dy in enumerate((3.2, 6.2))
+                    for x in [7 + (2.4 if row_idx == 0 else 4.6) + 4.4 * k for k in range(14)]
+                    if x <= 64.0
+                ],
             ]
         ),
     )

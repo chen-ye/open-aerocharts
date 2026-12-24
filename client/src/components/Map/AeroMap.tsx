@@ -62,6 +62,10 @@ import {
 	extractAlsLookupFromRunwayLabels,
 	type GeoJsonFeatureCollection,
 } from "../../utils/runwayMarkings.ts";
+import {
+	SUA_STRIPE_LAYER_ID,
+	SuaStripeLayer,
+} from "../../utils/suaStripeLayer.ts";
 import { AirspaceOverlay } from "./AirspaceOverlay";
 import { FeatureList } from "./FeatureList";
 
@@ -90,19 +94,61 @@ const EMPTY_GEOJSON: GeoJsonFeatureCollection<never> = {
 };
 const SUA_MOA_TYPE_LIST: string[] = [...SUA_MOA_TYPES];
 
-function createDiagonalPinstripeImage(
-	color: string,
-	options: {
-		size?: number;
-		strokeWidth?: number;
-		bgAlpha?: number;
-		stripeAlpha?: number;
-	} = {},
-): ImageData | null {
-	const size = options.size ?? 32;
-	const strokeWidth = options.strokeWidth ?? 5.5;
-	const bgAlpha = options.bgAlpha ?? 0.12;
-	const stripeAlpha = options.stripeAlpha ?? 1.0;
+function createPowerlinePylonTickImage(color: string): ImageData | null {
+	// 12x24 @ pixelRatio=2 -> 6x12 CSS px. With symbol-placement="line" and
+	// icon-rotation-alignment="map", +Y is perpendicular to the line, so a
+	// vertical bar renders as a crisp perpendicular pylon tick across the wire.
+	const w = 12;
+	const h = 24;
+	const canvas = document.createElement("canvas");
+	canvas.width = w;
+	canvas.height = h;
+	const ctx = canvas.getContext("2d");
+	if (!ctx) return null;
+
+	ctx.clearRect(0, 0, w, h);
+	ctx.strokeStyle = color;
+	ctx.lineWidth = 2.6;
+	ctx.lineCap = "round";
+	ctx.beginPath();
+	ctx.moveTo(w / 2, 4);
+	ctx.lineTo(w / 2, h - 4);
+	ctx.stroke();
+
+	return ctx.getImageData(0, 0, w, h);
+}
+
+function createArtccSquareWaveImage(color: string): ImageData | null {
+	// 48x16 @ pixelRatio=2 -> 24x8 CSS px repeating square-wave (castellated) pattern.
+	// Vertical transitions sit at x=12 and x=36 so x=0 and x=48 wrap cleanly on the upper rail.
+	const w = 48;
+	const h = 16;
+	const canvas = document.createElement("canvas");
+	canvas.width = w;
+	canvas.height = h;
+	const ctx = canvas.getContext("2d");
+	if (!ctx) return null;
+
+	ctx.clearRect(0, 0, w, h);
+	ctx.strokeStyle = color;
+	ctx.lineWidth = 2.6;
+	ctx.lineJoin = "miter";
+	ctx.lineCap = "butt";
+	ctx.beginPath();
+	ctx.moveTo(0, 3.5);
+	ctx.lineTo(12, 3.5);
+	ctx.lineTo(12, 12.5);
+	ctx.lineTo(36, 12.5);
+	ctx.lineTo(36, 3.5);
+	ctx.lineTo(w, 3.5);
+	ctx.stroke();
+
+	return ctx.getImageData(0, 0, w, h);
+}
+
+function createAdizStippleDotsImage(color: string): ImageData | null {
+	// 16x16 @ pixelRatio=2 -> 8x8 CSS px two-row staggered stippled dot band.
+	const size = 16;
 	const canvas = document.createElement("canvas");
 	canvas.width = size;
 	canvas.height = size;
@@ -110,31 +156,15 @@ function createDiagonalPinstripeImage(
 	if (!ctx) return null;
 
 	ctx.clearRect(0, 0, size, size);
-
-	if (bgAlpha > 0) {
-		ctx.save();
-		ctx.globalAlpha = bgAlpha;
-		ctx.fillStyle = color;
-		ctx.fillRect(0, 0, size, size);
-		ctx.restore();
+	ctx.fillStyle = color;
+	for (const [cx, cy] of [
+		[4, 4.5],
+		[12, 11.5],
+	] as const) {
+		ctx.beginPath();
+		ctx.arc(cx, cy, 2.0, 0, Math.PI * 2);
+		ctx.fill();
 	}
-
-	// Seamless 45-degree diagonal caution pinstripes (x + y = 0, size, 2*size)
-	ctx.save();
-	ctx.globalAlpha = stripeAlpha;
-	ctx.strokeStyle = color;
-	ctx.lineWidth = strokeWidth;
-	ctx.lineCap = "butt";
-	ctx.beginPath();
-	const pad = size * 0.5;
-	ctx.moveTo(-pad, pad);
-	ctx.lineTo(pad, -pad);
-	ctx.moveTo(-pad, size + pad);
-	ctx.lineTo(size + pad, -pad);
-	ctx.moveTo(size - pad, size + pad);
-	ctx.lineTo(size + pad, size - pad);
-	ctx.stroke();
-	ctx.restore();
 
 	return ctx.getImageData(0, 0, size, size);
 }
@@ -373,34 +403,33 @@ export const AeroMap: React.FC<AeroMapProps> = ({
 		[],
 	);
 
-	const addSuaPatterns = useCallback((map: Maplibre) => {
-		if (!map.getStyle()) return;
-		const specs = [
-			{
-				id: "pat-sua-prw-dark",
-				color: getAirspaceColor("R", true, true),
-			},
-			{
-				id: "pat-sua-prw-light",
-				color: getAirspaceColor("R", true, false),
-			},
-			{
-				id: "pat-sua-moa-dark",
-				color: getAirspaceColor("MOA", true, true),
-			},
-			{
-				id: "pat-sua-moa-light",
-				color: getAirspaceColor("MOA", true, false),
-			},
-		];
-		for (const spec of specs) {
-			if (map.hasImage(spec.id)) continue;
-			const imageData = createDiagonalPinstripeImage(spec.color);
-			if (imageData) {
-				map.addImage(spec.id, imageData, { pixelRatio: 2 });
+	const addCartographicLinePatterns = useCallback(
+		(map: Maplibre, isDark: boolean) => {
+			if (!map.getStyle()) return;
+			const specs = [
+				{
+					id: "powerline-pylon-tick",
+					image: createPowerlinePylonTickImage(
+						isDark ? brownDark.brown9 : brown.brown9,
+					),
+				},
+				{
+					id: "pat-artcc-squarewave",
+					image: createArtccSquareWaveImage(getAirspaceColor("ARTCC")),
+				},
+				{
+					id: "pat-adiz-dots",
+					image: createAdizStippleDotsImage(getAirspaceColor("SPECIAL_RULES")),
+				},
+			];
+			for (const spec of specs) {
+				if (!spec.image) continue;
+				if (map.hasImage(spec.id)) map.removeImage(spec.id);
+				map.addImage(spec.id, spec.image, { pixelRatio: 2 });
 			}
-		}
-	}, []);
+		},
+		[],
+	);
 
 	const iconGenRef = React.useRef(0);
 	const injectedThemeRef = React.useRef<boolean | null>(null);
@@ -658,6 +687,43 @@ export const AeroMap: React.FC<AeroMapProps> = ({
 		scheduleSurfaceMarkingsSync();
 	}, [diagramsEnabled, surfaceMarkingsEnabled, scheduleSurfaceMarkingsSync]);
 
+	const suaPinstripesEnabled =
+		aeronauticalLayers.showAll &&
+		aeronauticalLayers.showAirspaceMaster &&
+		aeronauticalLayers.suaMoa;
+	const suaPinstripesEnabledRef = React.useRef(suaPinstripesEnabled);
+	suaPinstripesEnabledRef.current = suaPinstripesEnabled;
+	const isDarkMapRef = React.useRef(isDarkMap);
+	isDarkMapRef.current = isDarkMap;
+	const suaStripeLayerRef = React.useRef<SuaStripeLayer | null>(null);
+
+	const ensureSuaStripeLayer = useCallback((map: Maplibre) => {
+		if (!map.getStyle()) return;
+		let layer = suaStripeLayerRef.current;
+		if (!layer) {
+			layer = new SuaStripeLayer({
+				enabled: suaPinstripesEnabledRef.current,
+				isDarkMap: isDarkMapRef.current,
+			});
+			suaStripeLayerRef.current = layer;
+		} else {
+			layer.setConfig({
+				enabled: suaPinstripesEnabledRef.current,
+				isDarkMap: isDarkMapRef.current,
+			});
+		}
+		if (!map.getLayer(SUA_STRIPE_LAYER_ID)) {
+			const beforeId = map.getLayer("anchor-airspace-sua-hairlines")
+				? "anchor-airspace-sua-hairlines"
+				: map.getLayer("anchor-airspace-controlled")
+					? "anchor-airspace-controlled"
+					: undefined;
+			if (beforeId) {
+				map.addLayer(layer, beforeId);
+			}
+		}
+	}, []);
+
 	React.useEffect(() => {
 		return () => {
 			iconGenRef.current += 1;
@@ -669,6 +735,11 @@ export const AeroMap: React.FC<AeroMapProps> = ({
 				cancelAnimationFrame(surfaceMarkingsRafRef.current);
 				surfaceMarkingsRafRef.current = null;
 			}
+			const map = mapRef.current;
+			if (map?.getStyle() && map.getLayer(SUA_STRIPE_LAYER_ID)) {
+				map.removeLayer(SUA_STRIPE_LAYER_ID);
+			}
+			suaStripeLayerRef.current = null;
 		};
 	}, []);
 
@@ -681,9 +752,9 @@ export const AeroMap: React.FC<AeroMapProps> = ({
 			addAeroIcons(map, svgHaloColor, 0.95, shouldApply);
 			addAirwayBgIcon(map, isDarkMap, shouldApply);
 			addVfrPatterns(map, isDarkMap, shouldApply);
-			addSuaPatterns(map);
+			addCartographicLinePatterns(map, isDarkMap);
 		},
-		[isDarkMap, addAirwayBgIcon, addVfrPatterns, addSuaPatterns],
+		[isDarkMap, addAirwayBgIcon, addVfrPatterns, addCartographicLinePatterns],
 	);
 
 	// eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -696,6 +767,7 @@ export const AeroMap: React.FC<AeroMapProps> = ({
 			lastInjectedEpochRef.current = styleEpochRef.current;
 			loadedStyleEpochRef.current = styleEpochRef.current;
 			injectMapIcons(map);
+			ensureSuaStripeLayer(map);
 
 			// Preserve GlobeControl's projection choice across full basemap style swaps.
 			projectionCleanupRef.current?.();
@@ -713,6 +785,7 @@ export const AeroMap: React.FC<AeroMapProps> = ({
 				) {
 					map.setProjection({ type: "globe" });
 				}
+				ensureSuaStripeLayer(map);
 			};
 			map.on("projectiontransition", onProjectionTransition);
 			map.on("style.load", onStyleLoad);
@@ -740,7 +813,7 @@ export const AeroMap: React.FC<AeroMapProps> = ({
 			};
 			scheduleSurfaceMarkingsSync();
 		},
-		[injectMapIcons, scheduleSurfaceMarkingsSync],
+		[injectMapIcons, ensureSuaStripeLayer, scheduleSurfaceMarkingsSync],
 	);
 
 	// Re-inject icons when a full style swap rebuilds ImageManager or theme changes mid-load
@@ -751,6 +824,7 @@ export const AeroMap: React.FC<AeroMapProps> = ({
 			if (!map || !map.getStyle()) return;
 
 			setIsTilted(map.getPitch() > 10);
+			ensureSuaStripeLayer(map);
 
 			const missingIcons =
 				!map.hasImage("apt-ifr-civil") ||
@@ -763,10 +837,9 @@ export const AeroMap: React.FC<AeroMapProps> = ({
 				!map.hasImage("airway-bg-blue") ||
 				!map.hasImage("diag-twy-badge") ||
 				!map.hasImage("pat-wind-farm") ||
-				!map.hasImage("pat-sua-prw-dark") ||
-				!map.hasImage("pat-sua-prw-light") ||
-				!map.hasImage("pat-sua-moa-dark") ||
-				!map.hasImage("pat-sua-moa-light");
+				!map.hasImage("powerline-pylon-tick") ||
+				!map.hasImage("pat-artcc-squarewave") ||
+				!map.hasImage("pat-adiz-dots");
 			const needsEpochInject =
 				missingIcons && lastInjectedEpochRef.current !== styleEpochRef.current;
 			const themeMismatch = injectedThemeRef.current !== isDarkMap;
@@ -776,8 +849,20 @@ export const AeroMap: React.FC<AeroMapProps> = ({
 				injectMapIcons(map);
 			}
 		},
-		[isDarkMap, injectMapIcons],
+		[isDarkMap, injectMapIcons, ensureSuaStripeLayer],
 	);
+
+	// Sync custom SUA pinstripe layer visibility & theme immediately on state changes
+	React.useEffect(() => {
+		if (!mapReady) return;
+		const map = mapRef.current;
+		if (!map || !map.getStyle()) return;
+		suaStripeLayerRef.current?.setConfig({
+			enabled: suaPinstripesEnabled,
+			isDarkMap,
+		});
+		ensureSuaStripeLayer(map);
+	}, [suaPinstripesEnabled, isDarkMap, mapReady, ensureSuaStripeLayer]);
 
 	// Re-inject icons immediately when light/dark basemap theme changes via styleDiffing
 	React.useEffect(() => {
@@ -894,8 +979,8 @@ export const AeroMap: React.FC<AeroMapProps> = ({
 			"airspaces-class-c-fill",
 			"airspaces-class-d",
 			"airspaces-class-d-fill",
-			"airspaces-sua-moa",
-			"airspaces-sua",
+			"airspaces-sua-moa-hairline",
+			"airspaces-sua-hairline",
 			"airspaces-sua-fill",
 			"airspaces-trsa",
 			"airspaces-trsa-fill",
@@ -1553,6 +1638,11 @@ export const AeroMap: React.FC<AeroMapProps> = ({
 				layout={{ visibility: "none" }}
 			/>
 			<Layer
+				id="anchor-airspace-sua-hairlines"
+				type="background"
+				layout={{ visibility: "none" }}
+			/>
+			<Layer
 				id="anchor-airspace-controlled"
 				type="background"
 				layout={{ visibility: "none" }}
@@ -1990,23 +2080,48 @@ export const AeroMap: React.FC<AeroMapProps> = ({
 											["!=", ["get", "type"], "CLASS"],
 											[
 												"any",
-												[
-													"in",
-													["get", "type"],
-													["literal", ["ARTCC", "FIR", "OCA", "UTA"]],
-												],
+												["==", ["get", "type"], "ARTCC"],
 												[
 													"all",
-													["==", ["get", "type"], "CTA"],
+													[
+														"in",
+														["get", "type"],
+														["literal", ["CTA", "FIR", "OCA", "UTA"]],
+													],
 													["==", ["get", "local_type"], "ARTCC"],
 												],
 											],
 										]}
+										layout={{
+											"line-join": "round",
+										}}
+										paint={{
+											"line-pattern": "pat-artcc-squarewave",
+											"line-width": 8,
+											"line-opacity": 0.7,
+										}}
+									/>
+									<Layer
+										id="boundary-fir-line"
+										type="line"
+										source="src-boundary"
+										source-layer="boundary_airspace"
+										beforeId="anchor-boundary-cta"
+										filter={[
+											"all",
+											["!=", ["get", "local_type"], "ARTCC_H"],
+											["!=", ["get", "local_type"], "ARTCC"],
+											[
+												"in",
+												["get", "type"],
+												["literal", ["FIR", "OCA", "UTA"]],
+											],
+										]}
 										paint={{
 											"line-color": getAirspaceColor("ARTCC"),
-											"line-width": 1.2,
-											"line-dasharray": [6, 3],
-											"line-opacity": 0.75,
+											"line-width": 1.1,
+											"line-dasharray": [8, 4],
+											"line-opacity": 0.55,
 										}}
 									/>
 									<Layer
@@ -2155,26 +2270,29 @@ export const AeroMap: React.FC<AeroMapProps> = ({
 											["get", "type"],
 											["literal", ["SATA", "ADIZ", "NSA", "DEF"]],
 										]}
+										layout={{
+											"line-join": "round",
+										}}
 										paint={{
-											"line-color": getAirspaceColor("SPECIAL_RULES"),
+											"line-pattern": "pat-adiz-dots",
 											"line-width": [
 												"interpolate",
 												["linear"],
 												["zoom"],
 												4,
-												4,
+												6,
 												10,
 												8,
 											] as unknown as maplibregl.ExpressionSpecification,
-											"line-opacity": 0.18,
+											"line-opacity": 0.68,
 											"line-offset": [
 												"interpolate",
 												["linear"],
 												["zoom"],
 												4,
-												2,
+												3.5,
 												10,
-												4,
+												4.5,
 											] as unknown as maplibregl.ExpressionSpecification,
 										}}
 									/>
@@ -2191,8 +2309,7 @@ export const AeroMap: React.FC<AeroMapProps> = ({
 										]}
 										paint={{
 											"line-color": getAirspaceColor("SPECIAL_RULES"),
-											"line-width": 1.5,
-											"line-dasharray": [6, 2, 2, 2],
+											"line-width": 1.3,
 											"line-opacity": 0.85,
 										}}
 									/>
@@ -2368,18 +2485,43 @@ export const AeroMap: React.FC<AeroMapProps> = ({
 											"line-width": [
 												"interpolate",
 												["linear"],
-												[
-													"to-number",
-													["coalesce", ["get", "voltage_kv"], 115],
-													115,
-												],
-												115,
-												1,
-												500,
-												1.6,
+												["zoom"],
+												6,
+												0.9,
+												12,
+												1.4,
 											] as unknown as maplibregl.ExpressionSpecification,
-											"line-dasharray": [4, 3],
 											"line-opacity": 0.65,
+										}}
+									/>
+									<Layer
+										id="powerlines-pylons"
+										type="symbol"
+										source="src-vfr"
+										source-layer="powerlines"
+										beforeId="anchor-labels-diagrams"
+										minzoom={getZoom(6)}
+										filter={getZoomRankFilter({ 0: 1, 6: 2, 7: 3, 9: 6 })}
+										layout={{
+											"symbol-placement": "line",
+											"symbol-spacing": 70,
+											"icon-image": "powerline-pylon-tick",
+											"icon-rotation-alignment": "map",
+											"icon-pitch-alignment": "map",
+											"icon-allow-overlap": true,
+											"icon-ignore-placement": true,
+											"icon-size": [
+												"interpolate",
+												["linear"],
+												["zoom"],
+												6,
+												0.72,
+												11,
+												1.0,
+											] as unknown as maplibregl.ExpressionSpecification,
+										}}
+										paint={{
+											"icon-opacity": 0.72,
 										}}
 									/>
 								</>
@@ -3499,47 +3641,7 @@ export const AeroMap: React.FC<AeroMapProps> = ({
 							)}
 							{aeronauticalLayers.suaMoa && (
 								<>
-									{/* Alert / MOA (A, MOA): gold dashed outer hairline + pinstriped inner caution band */}
-									<Layer
-										id="airspaces-sua-moa"
-										type="line"
-										source="src-airspaces"
-										source-layer="airspaces"
-										beforeId="anchor-airspace-controlled"
-										filter={[
-											"all",
-											["!=", ["get", "type"], "E"],
-											["==", ["get", "is_sua"], true],
-											["in", ["get", "type"], ["literal", SUA_MOA_TYPE_LIST]],
-										]}
-										layout={{
-											"line-join": "bevel",
-										}}
-										paint={{
-											"line-pattern": isDarkMap
-												? "pat-sua-moa-dark"
-												: "pat-sua-moa-light",
-											"line-width": [
-												"interpolate",
-												["linear"],
-												["zoom"],
-												4,
-												5,
-												10,
-												8,
-											] as unknown as maplibregl.ExpressionSpecification,
-											"line-opacity": 0.35,
-											"line-offset": [
-												"interpolate",
-												["linear"],
-												["zoom"],
-												4,
-												2.5,
-												10,
-												4,
-											] as unknown as maplibregl.ExpressionSpecification,
-										}}
-									/>
+									{/* Alert / MOA (A, MOA): gold dashed outer hairline (inner pinstripe band rendered by SuaStripeLayer) */}
 									<Layer
 										id="airspaces-sua-moa-hairline"
 										type="line"
@@ -3559,50 +3661,7 @@ export const AeroMap: React.FC<AeroMapProps> = ({
 											"line-opacity": 0.8,
 										}}
 									/>
-									{/* Prohibited / Restricted / Warning (P, R, W + catch-all e.g. ICAO D): sky solid hairline + pinstriped inner band */}
-									<Layer
-										id="airspaces-sua"
-										type="line"
-										source="src-airspaces"
-										source-layer="airspaces"
-										beforeId="anchor-airspace-controlled"
-										filter={[
-											"all",
-											["!=", ["get", "type"], "E"],
-											["==", ["get", "is_sua"], true],
-											[
-												"!",
-												["in", ["get", "type"], ["literal", SUA_MOA_TYPE_LIST]],
-											],
-										]}
-										layout={{
-											"line-join": "bevel",
-										}}
-										paint={{
-											"line-pattern": isDarkMap
-												? "pat-sua-prw-dark"
-												: "pat-sua-prw-light",
-											"line-width": [
-												"interpolate",
-												["linear"],
-												["zoom"],
-												4,
-												5,
-												10,
-												8,
-											] as unknown as maplibregl.ExpressionSpecification,
-											"line-opacity": 0.42,
-											"line-offset": [
-												"interpolate",
-												["linear"],
-												["zoom"],
-												4,
-												2.5,
-												10,
-												4,
-											] as unknown as maplibregl.ExpressionSpecification,
-										}}
-									/>
+									{/* Prohibited / Restricted / Warning (P, R, W + catch-all e.g. ICAO D): sky solid hairline (inner pinstripe band rendered by SuaStripeLayer) */}
 									<Layer
 										id="airspaces-sua-hairline"
 										type="line"
