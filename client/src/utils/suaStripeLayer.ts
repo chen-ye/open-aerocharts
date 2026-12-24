@@ -15,8 +15,8 @@ const STENCIL_BIT_MOA = 0x01;
 const STENCIL_BIT_PRW = 0x02;
 const STENCIL_BIT_POLY = 0x04;
 
-const PRW_STRIPE_OPACITY = 0.42;
-const MOA_STRIPE_OPACITY = 0.35;
+const PRW_STRIPE_OPACITY = 0.34;
+const MOA_STRIPE_OPACITY = 0.28;
 const INNER_TINT_OPACITY = 0.06;
 
 // Subdivide long polygon edges (> ~2.8 deg at equator) so edges curve cleanly in Globe mode.
@@ -689,10 +689,10 @@ void main() {
 	// produces seamless 45-degree '/' diagonal pinstripes across every corner & edge.
 	vec2 cssPos = vec2(gl_FragCoord.x, u_fbHeight - gl_FragCoord.y) / u_dpr;
 	float diag = cssPos.x + cssPos.y;
-	const float period = 12.0;
+	const float period = 10.0;
 	float phase = mod(diag, period);
 	float distToStripe = min(phase, period - phase);
-	const float halfWidth = 1.55;
+	const float halfWidth = 2.5;
 	float aa = (0.75 * 1.41421356) / u_dpr;
 	float stripeMask = 1.0 - smoothstep(halfWidth - aa, halfWidth + aa, distToStripe);
 	float alpha = mix(u_tintOpacity, u_stripeOpacity, stripeMask);

@@ -119,9 +119,9 @@ function createPowerlinePylonTickImage(color: string): ImageData | null {
 }
 
 function createArtccSquareWaveImage(color: string): ImageData | null {
-	// 48x16 @ pixelRatio=2 -> 24x8 CSS px repeating square-wave (castellated) pattern.
-	// Vertical transitions sit at x=12 and x=36 so x=0 and x=48 wrap cleanly on the upper rail.
-	const w = 48;
+	// 24x16 @ pixelRatio=2 -> 12x8 CSS px repeating 1:1 square-wave (castellated) pattern.
+	// Vertical transitions sit at x=6 and x=18 (12 px half-period x 12 px height = 1:1 square teeth).
+	const w = 24;
 	const h = 16;
 	const canvas = document.createElement("canvas");
 	canvas.width = w;
@@ -131,16 +131,16 @@ function createArtccSquareWaveImage(color: string): ImageData | null {
 
 	ctx.clearRect(0, 0, w, h);
 	ctx.strokeStyle = color;
-	ctx.lineWidth = 2.6;
+	ctx.lineWidth = 2.4;
 	ctx.lineJoin = "miter";
 	ctx.lineCap = "butt";
 	ctx.beginPath();
-	ctx.moveTo(0, 3.5);
-	ctx.lineTo(12, 3.5);
-	ctx.lineTo(12, 12.5);
-	ctx.lineTo(36, 12.5);
-	ctx.lineTo(36, 3.5);
-	ctx.lineTo(w, 3.5);
+	ctx.moveTo(0, 2);
+	ctx.lineTo(6, 2);
+	ctx.lineTo(6, 14);
+	ctx.lineTo(18, 14);
+	ctx.lineTo(18, 2);
+	ctx.lineTo(w, 2);
 	ctx.stroke();
 
 	return ctx.getImageData(0, 0, w, h);
