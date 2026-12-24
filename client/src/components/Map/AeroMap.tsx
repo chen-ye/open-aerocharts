@@ -3524,19 +3524,19 @@ export const AeroMap: React.FC<AeroMapProps> = ({
 												["linear"],
 												["zoom"],
 												4,
-												6,
+												5,
 												10,
-												10,
+												8,
 											] as unknown as maplibregl.ExpressionSpecification,
-											"line-opacity": 0.65,
+											"line-opacity": 0.35,
 											"line-offset": [
 												"interpolate",
 												["linear"],
 												["zoom"],
 												4,
-												3,
+												2.5,
 												10,
-												5,
+												4,
 											] as unknown as maplibregl.ExpressionSpecification,
 										}}
 									/>
@@ -3554,8 +3554,9 @@ export const AeroMap: React.FC<AeroMapProps> = ({
 										]}
 										paint={{
 											"line-color": getAirspaceColor("MOA", true, isDarkMap),
-											"line-width": 1.1,
+											"line-width": 1.0,
 											"line-dasharray": [4, 2.5],
+											"line-opacity": 0.8,
 										}}
 									/>
 									{/* Prohibited / Restricted / Warning (P, R, W + catch-all e.g. ICAO D): sky solid hairline + pinstriped inner band */}
@@ -3586,19 +3587,19 @@ export const AeroMap: React.FC<AeroMapProps> = ({
 												["linear"],
 												["zoom"],
 												4,
-												6,
+												5,
 												10,
-												10,
+												8,
 											] as unknown as maplibregl.ExpressionSpecification,
-											"line-opacity": 0.65,
+											"line-opacity": 0.42,
 											"line-offset": [
 												"interpolate",
 												["linear"],
 												["zoom"],
 												4,
-												3,
+												2.5,
 												10,
-												5,
+												4,
 											] as unknown as maplibregl.ExpressionSpecification,
 										}}
 									/>
@@ -3619,7 +3620,8 @@ export const AeroMap: React.FC<AeroMapProps> = ({
 										]}
 										paint={{
 											"line-color": getAirspaceColor("R", true, isDarkMap),
-											"line-width": 1.1,
+											"line-width": 1.0,
+											"line-opacity": 0.85,
 										}}
 									/>
 									<Layer
